@@ -77,3 +77,6 @@ footer{display:flex;justify-content:space-between;align-items:center;gap:12px;ma
 .gravity-screen{position:fixed;inset:0;width:100%;height:100%;z-index:100;pointer-events:none;visibility:hidden}.gravity-screen.is-active{visibility:visible}
 .magnet-screen{position:fixed;inset:0;width:100%;height:100%;z-index:100;pointer-events:none;visibility:hidden}.magnet-screen.is-active{visibility:visible}
 .resonance-screen{position:fixed;inset:0;width:100%;height:100%;z-index:100;pointer-events:none;visibility:hidden}.resonance-screen.is-active{visibility:visible}
+.nature-screen{position:fixed;inset:0;width:100%;height:100%;z-index:100;pointer-events:none;visibility:hidden}.nature-screen.is-active{visibility:visible}
+.rune-screen,.radiance-screen{position:fixed;inset:0;width:100%;height:100%;z-index:100;pointer-events:none;visibility:hidden}.rune-screen.is-active,.radiance-screen.is-active{visibility:visible}
+.beast-screen,.rose-screen,.blood-screen{position:fixed;inset:0;width:100%;height:100%;z-index:100;pointer-events:none;visibility:hidden}.beast-screen.is-active,.rose-screen.is-active,.blood-screen.is-active{visibility:visible}

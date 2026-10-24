@@ -1,0 +1,13 @@
+{
+  "method": "Built-in image_gen",
+  "assets": [
+    {
+      "file": "beast-spirit-v1.png",
+      "prompt": "Use case: photorealistic-natural / premium cinematic fantasy VFX asset. Generate ONE isolated photorealistic snarling adult grey wolf HEAD AND NECK, three-quarter view turned slightly to the viewer's right, all ears and chin visible, no body or paws, no text. Genuine transparent background with fine alpha around fur. Real wolf anatomy: long angular narrow muzzle, smaller realistic amber eyes with pupils, sharp tall pointed ears, wet black nose, open roaring mouth with realistic teeth. Intensely detailed layered individual fur strands. Dark charcoal and warm bronze fur illuminated by gold rimlight and warm amber underlighting, with a few luminous golden strands trailing from neck edges, like an ancient golden wolf spirit. This is a realistic wolf, not a sculpture, not a cartoon, not a game low-poly model, no plated metal. Cinematic naturalistic physical light, deep occlusion inside jaw and behind ears, nuanced specular wet nose and eyeballs, believable depth of field but face and fur mostly sharp. Composition centered, head occupies 75% of image, generous transparent margin, portrait aspect around 4:5. No scene, no backdrop, no frame, no sword, no symbols. Intended as a high-fidelity alpha surface texture for a 3D-displaced animated web VFX apparition; anatomy and natural fur fidelity are critical."
+    },
+    {
+      "file": "rose-petal-v1.png",
+      "prompt": "Use case: photorealistic-natural. Asset type: full-bleed diffuse surface texture for a curved 3D rose petal mesh in a fantasy web effect. Extreme macro photograph of the velvety surface of ONE deep crimson rose petal, surface extends beyond all four edges of square image. Very fine branching petal veins, subtle pores and soft velvet cells, organic pink-crimson pigment variations. Flat, even soft diffuse lighting with no cast shadows, no hard specular highlights, no directional shading, no folds or rolled edges; texture only, front surface nearly planar. Rich natural carmine/burgundy red, enough tonal variation to reveal fine structure, not near black. No complete flower, no petal silhouette, no border, no background, no water droplets, no lettering. Square texture entirely filled by rose petal material."
+    }
+  ]
+}
