@@ -1,6 +1,5 @@
-/* Small pre-rendered 3D basalt meshes. Generated photographic material is mapped
-   onto rotating irregular geometry; all animation reuses these cached frames. */
-window.buildVolcanicRockFrames = async function(atlas) {
+/* Procedural fallback for browsers where the pre-rendered rock atlases do not load. */
+async function buildProceduralVolcanicRockFrames(atlas) {
   const result=[], sides=32, rings=20, frames=40, size=576;
   function triangle(c,image,p,q,r){
     const du1=q.u-p.u,dv1=q.v-p.v,du2=r.u-p.u,dv2=r.v-p.v,det=du1*dv2-du2*dv1;
@@ -50,4 +49,55 @@ window.buildVolcanicRockFrames = async function(atlas) {
     await new Promise(resolve=>setTimeout(resolve,0));
   }
   return result;
+}
+
+window.buildVolcanicRockFrames = async function(fallbackAtlas) {
+  const columns=8, rows=5, frameCount=columns*rows;
+  const base='./assets/owmoosa-volcano-rock-';
+  const loadImage=url=>new Promise(resolve=>{
+    const image=new Image();
+    image.onload=()=>resolve(image);
+    image.onerror=()=>resolve(null);
+    image.src=url;
+  });
+  const cellSize=image=>{
+    if(!image)return 0;
+    const size=image.naturalWidth/columns;
+    return Number.isInteger(size)&&size>0&&image.naturalHeight===size*rows?size:0;
+  };
+  const fits=(layer,size)=>{
+    const layerSize=cellSize(layer);
+    return layerSize>0&&(layerSize===size||layerSize*2===size);
+  };
+  const models=await Promise.all(['molten','scoria','fractured'].map(async name=>{
+    const [emissiveMap,lightMap,cooledMap]=await Promise.all([
+      loadImage(`${base}${name}-emissive.webp`),
+      loadImage(`${base}${name}-light.webp`),
+      loadImage(`${base}${name}-cooled.webp`),
+    ]);
+    const cooledSize=cellSize(cooledMap);
+    const hasCooledMaterial=cooledSize>0&&fits(emissiveMap,cooledSize);
+    // A complete lit material replaces the original baked atlas; don't decode the original too.
+    const original=hasCooledMaterial?null:await loadImage(`${base}${name}.webp`);
+    const image=cellSize(original)>0?original:cooledMap;
+    const size=cellSize(image);
+    if(!size)return null;
+    const emissive=fits(emissiveMap,size)?emissiveMap:null;
+    const light=fits(lightMap,size)?lightMap:null;
+    // Draw directly from each sheet to avoid allocating a canvas for every frame.
+    return Array.from({length:frameCount},(_,i)=>({
+      image,emissive,light,emissiveSize:cellSize(emissive),lightSize:cellSize(light),
+      x:(i%columns)*size,y:Math.floor(i/columns)*size,size
+    }));
+  }));
+  const valid=models.filter(Boolean);
+  if(valid.length){
+    return Array.from({length:6},(_,tile)=>{
+      const frames=models[tile%models.length]||valid[tile%valid.length];
+      const offset=tile<models.length?0:Math.floor(frameCount/2);
+      return Array.from({length:frameCount},(_,i)=>frames[(i+offset)%frameCount]);
+    });
+  }
+  const atlas=fallbackAtlas||await loadImage('./owmoosa-volcano-rocks.png');
+  return atlas?buildProceduralVolcanicRockFrames(atlas):[];
 };
