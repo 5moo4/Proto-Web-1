@@ -7,6 +7,11 @@
   const ctx = particles.getContext('2d');
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const nebula = new Image();
+  const blackHole = new Image();
+  const plasma = new Image();
+  // Asset coordinates measured from the top-left, normalized to its full image.
+  // Match this shadow radius to scene.radius so the entry camera never jumps.
+  const blackHoleComposition = { centerX: .5, centerY: .504, radiusX: .1103, radiusY: .1961 };
   const pointer = { x: 0, y: 0, targetX: 0, targetY: 0, pressed: false, pressure: 0 };
   const activePointers = new Map();
   const vertexShader = `
@@ -32,6 +37,12 @@
     uniform float pressure;
     uniform float ready;
     uniform sampler2D nebula;
+    uniform sampler2D blackHole;
+    uniform vec2 photoCenter;
+    uniform vec2 photoRadius;
+    uniform float photoReady;
+    uniform sampler2D plasma;
+    uniform float plasmaReady;
 
     float hash(vec2 p) { return fract(sin(dot(p, vec2(123.34, 456.21))) * 43758.5453); }
     float noise(vec2 p) {
@@ -48,6 +59,100 @@
       return n+.07*noise(p);
     }
     vec2 turn(vec2 p,float a) { return mat2(cos(a),sin(a),-sin(a),cos(a))*p; }
+    // Mirrored tiles stay continuous at a cylinder's azimuth seam without
+    // requiring power-of-two dimensions or hardware texture repeat.
+    vec2 mirrorRepeat(vec2 uv) { return 1.0-abs(mod(uv,2.0)-1.0); }
+
+    vec4 samplePhotograph(vec2 local) {
+      vec2 uv = photoCenter+local*photoRadius;
+      float insideImage = step(0.0,uv.x)*step(uv.x,1.0)*step(0.0,uv.y)*step(uv.y,1.0);
+      return texture2D(blackHole,clamp(uv,0.0,1.0))*insideImage;
+    }
+
+    vec4 photographicField(vec2 p) {
+      vec2 local = turn(p/radius,roll*.19);
+      float distanceFromShadow = length(local);
+      vec4 photo = samplePhotograph(local);
+      float luminance = dot(photo.rgb,vec3(.2126,.7152,.0722));
+      float luminousGas = smoothstep(.04,.24,luminance)*smoothstep(.025,.22,photo.a);
+      // The photon ring belongs to the lens geometry. Advect the emitting gas
+      // on either side of it, while preserving the sharply defined shadow.
+      float ringGuard = smoothstep(.018,.092,abs(distanceFromShadow-1.0));
+      if (luminousGas*ringGuard > .001) {
+        // Deproject the inclined disk into its orbital plane. Nearby material
+        // shears faster than distant material according to a Keplerian rate.
+        const float inclination = .34;
+        const float diskTilt = .20;
+        vec2 plane = turn(local,-diskTilt);
+        vec2 disk = vec2(plane.x,plane.y/inclination);
+        float projectedOrbit = length(disk);
+        float orbit = max(.85,projectedOrbit);
+        float diskRate = 1.42/pow(orbit,1.42);
+        float diskPhase = atan(disk.y,disk.x)-time*diskRate;
+        float sheetCenter = -.26*exp(-abs(plane.x)*.38);
+        float diskMask = (1.0-smoothstep(.24,.70,abs(plane.y-sheetCenter)))*smoothstep(.75,1.12,projectedOrbit);
+
+        // The upper and lower lensed images of the disk have opposite parity.
+        // Their apparent angular flow follows the curved photon paths instead
+        // of rotating the photographic silhouette as a single flat object.
+        float azimuth = atan(local.y,local.x);
+        float arcRate = 1.14/pow(max(1.0,distanceFromShadow),1.2);
+        float parity = mix(-1.0,1.0,smoothstep(-.23,.23,local.y));
+        float arcPhase = azimuth-time*arcRate*parity;
+        float arcMask = smoothstep(1.025,1.13,distanceFromShadow)*(1.0-smoothstep(1.95,2.48,distanceFromShadow))*(1.0-.88*diskMask);
+        float diskWeight = diskMask/max(.0005,diskMask+arcMask);
+        float flowMask = luminousGas*ringGuard*min(1.0,diskMask+arcMask);
+
+        vec3 material;
+        if (plasmaReady > .5) {
+          vec2 diskUv = mirrorRepeat(vec2(diskPhase*.31830989+orbit*.18+.022*sin(diskPhase*2.0+orbit*2.0),
+                                          orbit*.64+.07*sin(diskPhase*2.0+orbit*1.7)));
+          vec2 diskDetailUv = mirrorRepeat(vec2(diskPhase*.31830989+orbit*.32+.63,orbit*.93+.11*sin(diskPhase*2.0+orbit)));
+          vec2 arcUv = mirrorRepeat(vec2(arcPhase*.31830989+distanceFromShadow*.23+.39,
+                                         (distanceFromShadow-1.0)*1.35+.10*sin(arcPhase*2.0)));
+          vec2 arcDetailUv = mirrorRepeat(vec2(arcPhase*.31830989+.67,(distanceFromShadow-1.0)*2.03+.19));
+          vec3 diskMaterial = mix(texture2D(plasma,diskUv).rgb,texture2D(plasma,diskDetailUv).rgb,.23);
+          vec3 arcMaterial = mix(texture2D(plasma,arcUv).rgb,texture2D(plasma,arcDetailUv).rgb,.24);
+          material = mix(arcMaterial,diskMaterial,diskWeight);
+        } else {
+          float orbitNoise = noise(vec2(cos(diskPhase),sin(diskPhase))*4.3+vec2(orbit*2.1,orbit*.9));
+          float arcNoise = noise(vec2(cos(arcPhase),sin(arcPhase))*4.6+vec2(distanceFromShadow*4.0,.7));
+          float fieldNoise = mix(arcNoise,orbitNoise,diskWeight);
+          material = mix(vec3(.14,.045,.008),vec3(1.0,.78,.40),fieldNoise);
+        }
+
+        float materialLuma = dot(material,vec3(.2126,.7152,.0722));
+        vec2 orbitalTangent = vec2(-disk.y,disk.x)/orbit;
+        vec2 diskTangent = turn(vec2(orbitalTangent.x,orbitalTangent.y*inclination),diskTilt);
+        diskTangent /= max(.12,length(diskTangent));
+        vec2 arcTangent = vec2(-local.y,local.x)/max(.001,distanceFromShadow)*parity;
+        vec2 tangent = mix(arcTangent,diskTangent,diskWeight);
+        float wave = mix(sin(arcPhase*3.0+distanceFromShadow*7.2),sin(diskPhase*2.0+orbit*5.1),diskWeight);
+        // Shift only luminous details by several pixels along the projected
+        // flow. The alpha silhouette and protected photon ring do not drift.
+        vec4 advected = samplePhotograph(local+tangent*(.026*wave+.045*(materialLuma-.5))*flowMask);
+        float advectedLuma = dot(advected.rgb,vec3(.2126,.7152,.0722));
+        float detailMix = flowMask*.85*smoothstep(.025,.16,advectedLuma)*smoothstep(.03,.20,advected.a);
+        photo.rgb = mix(photo.rgb,advected.rgb,detailMix);
+
+        // Moving dark pockets and incandescent filaments retain the base
+        // photograph's radial lighting, but evolve along the rotating gas.
+        float clump = smoothstep(.09,.74,materialLuma);
+        vec3 movingGas = photo.rgb*(.72+.47*clump)+material*.20;
+        movingGas += vec3(1.0,.88,.62)*pow(materialLuma,3.0)*.12;
+        photo.rgb = mix(photo.rgb,movingGas,flowMask*.65);
+        photo.a = clamp(photo.a*(1.0+.075*flowMask*(clump-.5)),0.0,1.0);
+        float pull = smoothstep(0.0,.17,progress)*(1.0-smoothstep(.25,.48,progress));
+        photo.rgb = clamp(photo.rgb*(1.0+flowMask*(pressure*.045+pull*.10)),0.0,1.0);
+      }
+      // The foreground disk may be translucent, but distant stars cannot shine
+      // through the actual shadow. Preserve its premultiplied radiance over black.
+      float shadow = 1.0-smoothstep(.985,1.005,distanceFromShadow);
+      float opacity = max(photo.a,shadow);
+      photo.rgb *= photo.a/max(opacity,.0005);
+      photo.a = opacity;
+      return photo;
+    }
 
     // Trace the camera ray through three curved, translucent cylindrical walls.
     // Their axial coordinates advance together, so nearer filaments sweep outwards
@@ -57,8 +162,9 @@
       vec2 ray = turn(p-shift,roll);
       float r = length(ray);
       float angle = atan(ray.y,ray.x);
-      float wall = smoothstep(.035,.22,r);
-      vec3 light = vec3(.003,.007,.019);
+      float wall = smoothstep(.055,.29,r);
+      vec3 light = vec3(.0035,.0019,.0011);
+      float visibility = 1.0;
       for (int i=0; i<3; i++) {
         float layer = float(i);
         float axial = (1.0+layer*.22)/(r+.065);
@@ -72,14 +178,35 @@
         float hair = pow(.5+.5*sin(helix*(20.0+layer*5.0)-world*.33+gas*4.2),17.0);
         float eddies = pow(.5+.5*sin(world*3.1+helix*2.0+gas*7.0),5.0);
         float density = .12*gas+.24*pow(gas,2.0)+strands*(.63+.42*gas)+hair*.22+eddies*.23;
-        float depthLight = wall*exp(-axial*.09)/(1.0+layer*.48);
-        vec3 ionBlue = mix(vec3(.16,.28,1.0),vec3(.18,.68,1.0),.5+.5*sin(helix*2.1+layer));
-        vec3 plasma = mix(ionBlue,vec3(1.0,.46,.19),pow(.5+.5*sin(helix*2.0+world*.12),10.0)*.57);
-        light += plasma*density*depthLight*.82;
-        light += vec3(.57,.83,1.0)*(strands*.53+hair*.28)*depthLight;
+        float depthLight = wall*exp(-axial*.105)/(1.0+layer*.48);
+        vec3 heatedGas = mix(vec3(.68,.18,.035),vec3(1.0,.64,.26),.5+.5*sin(helix*2.1+layer));
+        vec3 thermal = mix(heatedGas,vec3(1.0,.88,.64),pow(.5+.5*sin(helix*2.0+world*.12),10.0)*.57);
+        vec3 emission = thermal*density*.82+vec3(1.0,.84,.62)*(strands*.53+hair*.28);
+        float absorption = .10+.11*gas;
+        if (plasmaReady > .5) {
+          // U follows true forward travel along the cylinder, V wraps around
+          // its circumference. Nearby walls and distant volumes move at
+          // distinct apparent speeds because they intersect the ray at
+          // different axial distances.
+          vec2 primaryUv = mirrorRepeat(vec2(world*.084+layer*.41,helix*.31830989+.08*sin(world*.37+layer)));
+          vec2 secondaryUv = mirrorRepeat(vec2(world*.137+layer*.59+.33,helix*.63661977+.40));
+          vec3 primary = texture2D(plasma,primaryUv).rgb;
+          vec3 secondary = texture2D(plasma,secondaryUv).rgb;
+          vec3 material = mix(primary,secondary,.15+.08*gas);
+          float luminance = dot(material,vec3(.2126,.7152,.0722));
+          float densityMask = smoothstep(.09,.70,luminance);
+          vec3 filaments = pow(max(material,vec3(0.0)),vec3(1.6))*(.34+.76*densityMask);
+          float scintillation = .66+.36*gas+.14*eddies;
+          vec3 surface = filaments*(1.60*scintillation);
+          surface += vec3(1.0,.90,.70)*pow(luminance,4.0)*.32;
+          emission = surface+emission*.13;
+          absorption = .075+.21*luminance;
+        }
+        light += emission*depthLight*visibility;
+        visibility *= 1.0-absorption*wall;
       }
       float farGlow = exp(-pow(r*8.0,2.0));
-      light += vec3(.04,.12,.35)*farGlow;
+      light += vec3(.025,.010,.003)*farGlow;
       light *= .88+.32*smoothstep(.12,.7,r);
       return 1.0-exp(-light*1.22);
     }
@@ -89,6 +216,13 @@
       float tunnel = smoothstep(.43,.66,progress);
       if (tunnel > .999) {
         gl_FragColor = vec4(wormhole(p),1.0);
+        return;
+      }
+      float photoMix = photoReady*(1.0-smoothstep(.24,.48,progress));
+      vec4 photo = vec4(0.0);
+      if (photoMix > .001) photo = photographicField(p);
+      if (photoMix > .999) {
+        gl_FragColor = photo;
         return;
       }
       vec2 unit = p/max(length(p),.0005);
@@ -106,7 +240,7 @@
       vec3 textureColor = texture2D(nebula,clamp(uv,.001,.999)).rgb;
       float cloud = fbm(p*4.8+vec2(.3,.9));
       float lensMask = 1.0-smoothstep(.98,1.78,q);
-      vec3 color = mix(vec3(.008,.013,.025)+vec3(.012,.026,.055)*cloud,textureColor*.70,ready)*lensMask;
+      vec3 color = mix(vec3(.011,.007,.004)+vec3(.031,.013,.005)*cloud,textureColor*.70,ready)*lensMask;
 
       float tilt = -.18 + view.x*.10 + roll*.19;
       vec2 plane = turn(p,tilt);
@@ -120,10 +254,15 @@
       float doppler = .57+.63*(.5+.5*cos(da-.35));
       float innerHeat = exp(-max(0.0,dq-1.1)*1.6);
       float diskBrightness = diskMask*(.13+.5*gas+.20*gas*gas+.17*spiral)*(.58+.42*pow(filament,1.5))*doppler*(.6+.85*innerHeat);
-      vec3 cold = vec3(.17,.42,1.0);
-      vec3 hot = vec3(1.0,.62,.34);
-      vec3 diskColor = mix(cold,hot,.42+.38*cos(da+.5));
+      vec3 ember = vec3(.68,.23,.055);
+      vec3 hot = vec3(1.0,.76,.40);
+      vec3 diskColor = mix(ember,hot,.42+.38*cos(da+.5));
       vec3 discEmission = diskColor*diskBrightness*(1.0+pressure*.45+gravity*.7);
+      if (plasmaReady > .5) {
+        vec2 diskUv = mirrorRepeat(vec2(da*.31830989+clock*.038,dq*.46+gas*.06));
+        vec3 diskMaterial = texture2D(plasma,diskUv).rgb;
+        discEmission = mix(discEmission,diskMaterial*diskBrightness*1.65,.36);
+      }
       color += discEmission*.86;
 
       // Light rays grazing the event horizon form a narrow photon ring.
@@ -133,8 +272,8 @@
       float echo = exp(-abs(q-1.035)*64.0)*(.28+.7*turbulence);
       float halo = exp(-abs(q-1.03)*6.5)*(.19+.19*turbulence);
       float polarized = exp(-abs(q-1.075)*22.0)*(.25+.75*arc);
-      vec3 ringColor = mix(vec3(.32,.61,1.0),vec3(1.0,.76,.53),pow(.5+.5*cos(a+.6),3.0));
-      color += cold*halo + ringColor*polarized*.44 + cold*echo*.6;
+      vec3 ringColor = mix(vec3(.95,.45,.13),vec3(1.0,.86,.64),pow(.5+.5*cos(a+.6),3.0));
+      color += ember*halo + ringColor*polarized*.44 + ember*echo*.6;
       float bentArc = exp(-pow((q-1.18-.09*cos(a*2.0))*11.0,2.0));
       color += ringColor*bentArc*smoothstep(.15,.65,plane.y/radius)*(.08+.14*turbulence);
 
@@ -144,14 +283,14 @@
       float tunnelGas = fbm(vec2(cos(helicity)*4.8,sin(helicity)*4.8)+vec2(depth*2.1,clock*.2));
       float tunnelBands = pow(.5+.5*sin(depth*10.0+helicity*2.0+tunnelGas*6.0+clock*1.7),5.0);
       float tunnelEdge = smoothstep(.03,.38,q)*(1.0-smoothstep(.79,.98,q));
-      vec3 interior = vec3(.0015,.004,.012) + vec3(.018,.065,.17)*tunnelGas*tunnelEdge;
-      interior += vec3(.13,.38,.92)*tunnelBands*tunnelEdge*(.12+warp*.95);
+      vec3 interior = vec3(.003,.0015,.0006) + vec3(.10,.035,.008)*tunnelGas*tunnelEdge;
+      interior += vec3(.78,.30,.068)*tunnelBands*tunnelEdge*(.12+warp*.95);
       float aperture = 1.0-smoothstep(.965,.997,q);
       color = mix(color,interior,aperture);
       // A little of the front accretion disk lies in front of the horizon.
       float front = smoothstep(.025,.14,-plane.y/radius);
       color += discEmission*aperture*front*.92;
-      color += (ringColor*echo*.7 + vec3(.79,.91,1.0)*ring*1.7)*(1.0+pressure*.35+gravity*.85+warp*.8);
+      color += (ringColor*echo*.7 + vec3(1.0,.93,.76)*ring*1.7)*(1.0+pressure*.35+gravity*.85+warp*.8);
 
       float vignette = 1.0-smoothstep(.45,1.12,length((gl_FragCoord.xy/resolution-.5)*vec2(1.05,1.0)));
       color *= .78+.22*vignette;
@@ -163,13 +302,20 @@
       alpha = max(alpha,max(color.r,max(color.g,color.b)));
       float extent = 1.0-smoothstep(2.85,3.12,q);
       float compositeAlpha = alpha*extent;
-      if (tunnel > .001) {
-        vec3 premultiplied = color * extent;
-        compositeAlpha = mix(compositeAlpha,1.0,tunnel);
-        gl_FragColor = vec4(mix(premultiplied,wormhole(p),tunnel)/max(compositeAlpha,.0005),compositeAlpha);
-      } else {
+      if (photoMix <= .001 && tunnel <= .001) {
         gl_FragColor = vec4(color/max(alpha,.0005),compositeAlpha);
+        return;
       }
+      vec3 premultiplied = color*extent;
+      if (photoMix > .001) {
+        premultiplied = mix(premultiplied,photo.rgb*photo.a,photoMix);
+        compositeAlpha = mix(compositeAlpha,photo.a,photoMix);
+      }
+      if (tunnel > .001) {
+        premultiplied = mix(premultiplied,wormhole(p),tunnel);
+        compositeAlpha = mix(compositeAlpha,1.0,tunnel);
+      }
+      gl_FragColor = vec4(premultiplied/max(compositeAlpha,.0005),compositeAlpha);
     }
   `;
 
@@ -178,6 +324,8 @@
   let warpStreaks = [], dust = [];
   let request = null, previousTime = 0, sceneTime = 0, warpStart = 0, finishTimer = null;
   let entering = false, entered = false, suppressClick = false;
+  let usePhotoForEntry = false, usePlasmaForEntry = false;
+  let fallbackPhoto = null;
   let entryCenter = { x: 0, y: 0 };
   let renderer = createRenderer();
 
@@ -209,26 +357,57 @@
       const position = gl.getAttribLocation(program, 'position');
       gl.enableVertexAttribArray(position);
       gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
-      const uniforms = Object.fromEntries(['resolution', 'origin', 'textureSize', 'view', 'radius', 'time', 'warp', 'progress', 'travel', 'roll', 'pressure', 'ready', 'nebula'].map(name => [name, gl.getUniformLocation(program, name)]));
-      const texture = gl.createTexture();
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([4, 7, 13, 255]));
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      let loaded = false;
-      function upload() {
-        if (!nebula.complete || !nebula.naturalWidth || gl.isContextLost()) return;
+      const uniforms = Object.fromEntries(['resolution', 'origin', 'textureSize', 'view', 'radius', 'time', 'warp', 'progress', 'travel', 'roll', 'pressure', 'ready', 'nebula', 'blackHole', 'photoCenter', 'photoRadius', 'photoReady', 'plasma', 'plasmaReady'].map(name => [name, gl.getUniformLocation(program, name)]));
+      function createTexture(unit, initialPixel) {
+        const texture = gl.createTexture();
+        gl.activeTexture(unit);
         gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(initialPixel));
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        return texture;
+      }
+      const texture = createTexture(gl.TEXTURE0, [4, 7, 13, 255]);
+      const photoTexture = createTexture(gl.TEXTURE1, [0, 0, 0, 0]);
+      const plasmaTexture = createTexture(gl.TEXTURE2, [0, 0, 0, 255]);
+      let loaded = false, photoLoaded = false, plasmaLoaded = false;
+      function uploadImage(image, targetTexture, unit) {
+        if (!image.complete || !image.naturalWidth || gl.isContextLost()) return false;
+        gl.activeTexture(unit);
+        gl.bindTexture(gl.TEXTURE_2D, targetTexture);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, nebula);
-        loaded = true;
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+        return gl.getError() === gl.NO_ERROR;
+      }
+      function upload() {
+        loaded = uploadImage(nebula, texture, gl.TEXTURE0) || loaded;
+      }
+      function uploadPhoto() {
+        try {
+          photoLoaded = uploadImage(blackHole, photoTexture, gl.TEXTURE1) || photoLoaded;
+        } catch (error) {
+          console.warn('Photographic portal unavailable:', error);
+        }
+      }
+      function uploadPlasma() {
+        try {
+          plasmaLoaded = uploadImage(plasma, plasmaTexture, gl.TEXTURE2) || plasmaLoaded;
+        } catch (error) {
+          console.warn('Photographic plasma unavailable:', error);
+        }
       }
       upload();
+      uploadPhoto();
+      uploadPlasma();
       return {
         upload,
+        uploadPhoto,
+        uploadPlasma,
+        hasPhoto: () => photoLoaded,
+        hasPlasma: () => plasmaLoaded,
         draw(scene) {
           if (gl.isContextLost()) return;
           gl.viewport(0, 0, field.width, field.height);
@@ -246,6 +425,12 @@
           gl.uniform1f(uniforms.pressure, pointer.pressure);
           gl.uniform1f(uniforms.ready, loaded ? 1 : 0);
           gl.uniform1i(uniforms.nebula, 0);
+          gl.uniform1i(uniforms.blackHole, 1);
+          gl.uniform2f(uniforms.photoCenter, blackHoleComposition.centerX, 1 - blackHoleComposition.centerY);
+          gl.uniform2f(uniforms.photoRadius, blackHoleComposition.radiusX, blackHoleComposition.radiusY);
+          gl.uniform1f(uniforms.photoReady, photoLoaded && (!entering || usePhotoForEntry) ? 1 : 0);
+          gl.uniform1i(uniforms.plasma, 2);
+          gl.uniform1f(uniforms.plasmaReady, plasmaLoaded && (!entering || usePlasmaForEntry) ? 1 : 0);
           gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         }
       };
@@ -264,7 +449,7 @@
       brightness: .16 + Math.random() * .7,
       size: .38 + Math.random() * .7,
       phase: Math.random() * Math.PI * 2,
-      color: Math.random() < .16 ? '246,205,162' : '190,218,255'
+      warm: Math.random() < .16
     };
   }
 
@@ -321,18 +506,100 @@
     return { cx, cy, radius, warp, progress, plunge, tunnel, travel, roll };
   }
 
+  function photoAvailable() {
+    return renderer ? renderer.hasPhoto() : blackHole.complete && blackHole.naturalWidth > 0;
+  }
+
+  function photoBlend(scene) {
+    if (!photoAvailable() || (entering && !usePhotoForEntry)) return 0;
+    const t = Math.max(0, Math.min(1, (scene.progress - .24) / .24));
+    return 1 - t * t * (3 - 2 * t);
+  }
+
+  function getFallbackPhoto() {
+    if (fallbackPhoto) return fallbackPhoto;
+    if (!blackHole.complete || !blackHole.naturalWidth) return null;
+    const image = document.createElement('canvas');
+    image.width = blackHole.naturalWidth;
+    image.height = blackHole.naturalHeight;
+    const imageContext = image.getContext('2d');
+    if (!imageContext) return blackHole;
+    const { centerX, centerY, radiusX, radiusY } = blackHoleComposition;
+    imageContext.save();
+    imageContext.translate(image.width * centerX, image.height * centerY);
+    imageContext.scale(image.width * radiusX, image.height * radiusY);
+    const shadow = imageContext.createRadialGradient(0, 0, .985, 0, 0, 1.005);
+    shadow.addColorStop(0, '#000'); shadow.addColorStop(1, '#0000');
+    imageContext.fillStyle = shadow;
+    imageContext.fillRect(-1.005, -1.005, 2.01, 2.01);
+    imageContext.restore();
+    imageContext.drawImage(blackHole, 0, 0);
+    fallbackPhoto = image;
+    return fallbackPhoto;
+  }
+
+  function drawPhotographicFallback(scene, blend) {
+    const image = getFallbackPhoto();
+    if (!image) return;
+    const { centerX, centerY, radiusX, radiusY } = blackHoleComposition;
+    const w = scene.radius / radiusX, h = scene.radius / radiusY;
+    ctx.save();
+    ctx.globalAlpha = blend;
+    ctx.translate(scene.cx, scene.cy);
+    ctx.rotate(-scene.roll * .19);
+    ctx.drawImage(image, -w * centerX, -h * centerY, w, h);
+    ctx.restore();
+    if (!motion.matches) drawFallbackGasWisps(scene, blend);
+  }
+
+  function drawFallbackGasWisps(scene, blend) {
+    const { cx, cy, radius } = scene;
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-atop';
+    ctx.globalAlpha = blend;
+    ctx.translate(cx, cy);
+    ctx.rotate(-scene.roll * .19 - .20);
+    ctx.lineCap = 'round';
+    ctx.shadowColor = '#ffb05d';
+    ctx.shadowBlur = Math.min(9, radius * .045);
+    for (let i = 0; i < 25; i++) {
+      const orbit = 1.06 + (i % 7) * .44;
+      const angle = i * 2.399 + sceneTime * 1.42 / Math.pow(orbit, 1.42);
+      const x = Math.cos(angle) * orbit, y = Math.sin(angle) * orbit * .34;
+      if (y < 0 && Math.hypot(x, y) < 1.02) continue;
+      const strength = .11 + .10 * Math.sin(i * 7.3 + sceneTime * .8) ** 2;
+      ctx.strokeStyle = `rgba(255,220,165,${strength})`;
+      ctx.lineWidth = Math.max(.8, radius * (.012 + (i % 3) * .005));
+      ctx.beginPath();
+      ctx.ellipse(0, 0, orbit * radius, orbit * radius * .34, 0, angle - .045, angle + .12);
+      ctx.stroke();
+    }
+    ctx.rotate(.20);
+    for (let i = 0; i < 18; i++) {
+      const orbit = 1.18 + (i % 5) * .13;
+      const parity = i % 2 ? -1 : 1;
+      const phase = i * 2.399 + sceneTime * 1.14 * parity / Math.pow(orbit, 1.2);
+      ctx.strokeStyle = `rgba(255,207,144,${.10 + .08 * Math.sin(i + sceneTime) ** 2})`;
+      ctx.lineWidth = Math.max(.8, radius * .014);
+      ctx.beginPath();
+      ctx.arc(0, 0, radius * orbit, phase, phase + .13);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   function fallbackField(scene) {
     const { cx, cy, radius, warp } = scene;
     ctx.save();
     const glow = ctx.createRadialGradient(cx, cy, radius * .72, cx, cy, radius * 2.2);
-    glow.addColorStop(0, '#06102300'); glow.addColorStop(.19, '#6799f06a'); glow.addColorStop(.45, '#2d61b346'); glow.addColorStop(1, '#06102300');
+    glow.addColorStop(0, '#1b0b0300'); glow.addColorStop(.19, '#f9bd786a'); glow.addColorStop(.45, '#ad572746'); glow.addColorStop(1, '#1b0b0300');
     ctx.fillStyle = glow; ctx.fillRect(cx - radius * 2.2, cy - radius * 2.2, radius * 4.4, radius * 4.4);
     ctx.translate(cx, cy);
     ctx.rotate(.18 + pointer.x * .1);
     ctx.lineCap = 'round';
     for (let i = 0; i < 22; i++) {
       const r = radius * (1.09 + i * .068);
-      ctx.strokeStyle = i % 6 === 0 ? '#e7a46e4d' : '#79b5ff38';
+      ctx.strokeStyle = i % 6 === 0 ? '#ffe1aa80' : '#d77f4238';
       ctx.lineWidth = Math.max(1, radius * .019);
       ctx.beginPath();
       ctx.ellipse(0, 0, r, r * .30, 0, sceneTime * .18 + i, sceneTime * .18 + i + Math.PI * 1.65);
@@ -340,11 +607,11 @@
     }
     ctx.rotate(-.18 - pointer.x * .1);
     const well = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
-    well.addColorStop(0, '#01030b'); well.addColorStop(.65, '#030b20'); well.addColorStop(.93, '#071a36'); well.addColorStop(1, '#102647');
+    well.addColorStop(0, '#030100'); well.addColorStop(.65, '#0f0603'); well.addColorStop(.93, '#241005'); well.addColorStop(1, '#3d1b09');
     ctx.fillStyle = well; ctx.beginPath(); ctx.arc(0, 0, radius, 0, Math.PI * 2); ctx.fill();
-    ctx.shadowColor = '#68aaff'; ctx.shadowBlur = Math.min(35, radius * .14);
+    ctx.shadowColor = '#ffc27a'; ctx.shadowBlur = Math.min(35, radius * .14);
     for (let i = 0; i < 6; i++) {
-      ctx.strokeStyle = `rgba(191,220,255,${.25 + i * .11})`;
+      ctx.strokeStyle = `rgba(255,228,190,${.25 + i * .11})`;
       ctx.lineWidth = Math.max(.7, radius * (.016 - i * .002));
       ctx.beginPath();
       ctx.arc(0, 0, radius * (1.012 + i * .009), sceneTime * .4 + i, sceneTime * .4 + i + Math.PI * 1.7);
@@ -354,7 +621,7 @@
       ctx.shadowBlur = 0;
       for (let i = 1; i < 10; i++) {
         const r = radius * Math.exp(-i * .21);
-        ctx.strokeStyle = `rgba(105,163,255,${warp * .15})`;
+        ctx.strokeStyle = `rgba(245,155,78,${warp * .15})`;
         ctx.lineWidth = Math.max(1, r * .012);
         ctx.beginPath(); ctx.arc(0, 0, r, i + sceneTime, i + sceneTime + 3.4); ctx.stroke();
       }
@@ -367,7 +634,7 @@
     ctx.save();
     ctx.globalAlpha = scene.tunnel;
     const fog = ctx.createRadialGradient(scene.cx, scene.cy, 0, scene.cx, scene.cy, maxRadius);
-    fog.addColorStop(0, '#03091a'); fog.addColorStop(.2, '#071936'); fog.addColorStop(.55, '#0c2b56'); fog.addColorStop(1, '#070e25');
+    fog.addColorStop(0, '#050201'); fog.addColorStop(.2, '#150904'); fog.addColorStop(.55, '#47200a'); fog.addColorStop(1, '#160803');
     ctx.fillStyle = fog; ctx.fillRect(0, 0, width, height);
     ctx.translate(scene.cx, scene.cy);
     ctx.rotate(scene.roll);
@@ -380,7 +647,7 @@
       const start = angle - .52;
       const mid = angle - .26;
       const x = Math.cos(angle) * radius, y = Math.sin(angle) * radius;
-      ctx.strokeStyle = i % 7 === 0 ? '#eda76ba0' : '#7ab9ffa8';
+      ctx.strokeStyle = i % 7 === 0 ? '#fbe4bea0' : '#e9934ba8';
       ctx.lineWidth = Math.max(1, radius * .009);
       ctx.beginPath(); ctx.moveTo(Math.cos(start) * inner, Math.sin(start) * inner);
       ctx.quadraticCurveTo(Math.cos(mid) * radius * .52, Math.sin(mid) * radius * .52, x, y); ctx.stroke();
@@ -412,15 +679,19 @@
       const stretch = Math.min(.92, scene.plunge * (.18 + scene.tunnel * .57) / star.z);
       const tailX = x - dx * stretch, tailY = y - dy * stretch;
       const curve = stretch * (.035 + scene.tunnel * .10);
+      const ion = Math.min(1, scene.plunge * .72 + scene.tunnel * .50);
+      const color = star.warm
+        ? `255,${Math.round(205 - 40 * ion)},${Math.round(162 - 80 * ion)}`
+        : `${Math.round(222 + 33 * ion)},${Math.round(231 - 5 * ion)},${Math.round(242 - 56 * ion)}`;
       const trail = ctx.createLinearGradient(tailX, tailY, x, y);
-      trail.addColorStop(0, `rgba(${star.color},0)`);
-      trail.addColorStop(.55, `rgba(${star.color},${alpha * .28})`);
-      trail.addColorStop(1, `rgba(${star.color},${alpha})`);
+      trail.addColorStop(0, `rgba(${color},0)`);
+      trail.addColorStop(.55, `rgba(${color},${alpha * .28})`);
+      trail.addColorStop(1, `rgba(${color},${alpha})`);
       ctx.strokeStyle = trail;
       ctx.lineWidth = size;
       ctx.beginPath(); ctx.moveTo(tailX, tailY);
       ctx.quadraticCurveTo((tailX + x) * .5 - dy * curve, (tailY + y) * .5 + dx * curve, x, y); ctx.stroke();
-      ctx.fillStyle = `rgba(${star.color},${alpha})`;
+      ctx.fillStyle = `rgba(${color},${alpha})`;
       ctx.beginPath(); ctx.arc(x, y, size * .65, 0, Math.PI * 2); ctx.fill();
     }
   }
@@ -440,7 +711,7 @@
       const y = (x0 * sin + y0 * cos) * depth;
       if (!front && Math.hypot(x, y) < scene.radius) continue;
       const brightness = speck.brightness * (front ? 1.12 : .64);
-      ctx.fillStyle = speck.warm ? `rgba(255,191,129,${brightness})` : `rgba(150,200,255,${brightness})`;
+      ctx.fillStyle = speck.warm ? `rgba(255,174,96,${brightness})` : `rgba(255,226,181,${brightness})`;
       ctx.beginPath();
       ctx.arc(scene.cx + x, scene.cy + y, Math.min(2.8, speck.size * (1 + scene.warp * .7)), 0, Math.PI * 2);
       ctx.fill();
@@ -458,15 +729,32 @@
       pointer.pressure += (pressure - pointer.pressure) * ease;
     }
     const scene = geometry(now);
+    const photoMix = photoBlend(scene);
     field.style.visibility = renderer ? '' : 'hidden';
     if (renderer) renderer.draw(scene);
     ctx.clearRect(0, 0, width, height);
     if (!renderer) {
-      if (scene.tunnel < 1) fallbackField(scene);
+      if (scene.tunnel < 1 && photoMix < 1) {
+        ctx.save();
+        ctx.globalAlpha = 1 - photoMix;
+        fallbackField(scene);
+        ctx.restore();
+      }
+      if (scene.tunnel < 1 && photoMix > 0) {
+        ctx.save();
+        if (photoMix < 1) ctx.globalCompositeOperation = 'lighter';
+        drawPhotographicFallback(scene, photoMix);
+        ctx.restore();
+      }
       if (scene.tunnel > 0) fallbackTunnel(scene);
     }
     drawWarpStreaks(scene, dt);
-    if (scene.tunnel < .9) drawDust(scene, dt);
+    if (scene.tunnel < .9 && photoMix < 1) {
+      ctx.save();
+      ctx.globalAlpha = 1 - photoMix;
+      drawDust(scene, dt);
+      ctx.restore();
+    }
     if (entering) notifyWarp(scene);
   }
 
@@ -519,7 +807,7 @@
 
   function reset() {
     clearFinishTimer();
-    entering = false; entered = false; warpStart = 0; sceneTime = 0;
+    entering = false; entered = false; warpStart = 0; sceneTime = 0; usePhotoForEntry = false; usePlasmaForEntry = false;
     pointer.x = 0; pointer.y = 0; pointer.targetX = 0; pointer.targetY = 0;
     pointer.pressed = false; pointer.pressure = 0;
     activePointers.clear(); suppressClick = false;
@@ -587,6 +875,8 @@
     if ((event.detail > 0 || event.pointerType) && suppressClick) return;
     const current = geometry(performance.now());
     entryCenter = { x: current.cx, y: current.cy };
+    usePhotoForEntry = photoAvailable();
+    usePlasmaForEntry = !!renderer?.hasPlasma();
     entering = true;
     warpStart = performance.now();
     enter.disabled = true;
@@ -599,6 +889,10 @@
   });
   nebula.addEventListener('load', () => { if (renderer) renderer.upload(); redrawStatic(); });
   nebula.src = './assets/owmoosa-archive-nebula.webp';
+  blackHole.addEventListener('load', () => { if (renderer) renderer.uploadPhoto(); redrawStatic(); });
+  blackHole.src = './assets/owmoosa-black-hole.webp';
+  plasma.addEventListener('load', () => { if (renderer) renderer.uploadPlasma(); });
+  plasma.src = './assets/owmoosa-plasma.webp';
   field.addEventListener('webglcontextlost', event => { event.preventDefault(); renderer = null; redrawStatic(); });
   field.addEventListener('webglcontextrestored', () => { renderer = createRenderer(); redrawStatic(); });
   motion.addEventListener('change', () => {

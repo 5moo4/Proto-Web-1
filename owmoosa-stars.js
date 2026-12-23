@@ -13,6 +13,11 @@
   const warp = { progress: 0, cx: 0, cy: 0, radius: 0, pull: 0, trailPull: 0, fade: 1 };
   const warpHead = { x: 0, y: 0, turn: 0 };
   const warpTail = { x: 0, y: 0, turn: 0 };
+  const warpPalette = {
+    trail: [[212, 224, 240], [255, 194, 126]],
+    highlight: [[242, 247, 255], [255, 233, 200]],
+    core: [[247, 250, 255], [255, 244, 218]]
+  };
   const shipImages = Array.from({ length: 3 }, (_, i) => {
     const image = new Image();
     image.addEventListener('load', () => {
@@ -65,6 +70,21 @@
     const edge = Math.max(0, Math.min(1, (distance - warp.radius * .78) / (warp.radius * .32)));
     return warp.fade * edge * edge * (3 - 2 * edge);
   }
+  function starWarpWarmth(point) {
+    const relativeDistance = Math.hypot(point.x - warp.cx, point.y - warp.cy) / warp.radius;
+    const proximity = Math.max(0, Math.min(1, (2.65 - relativeDistance) / 1.6));
+    const progress = Math.min(1, warp.progress / .38);
+    const approach = progress * progress * (3 - 2 * progress);
+    // Most distant starlight remains neutral. The accretion disk warms the infalling wake near the horizon.
+    return approach * (.10 + .90 * proximity);
+  }
+  function warpColor(palette, warmth, alpha) {
+    const [neutral, golden] = palette;
+    const red = Math.round(neutral[0] + (golden[0] - neutral[0]) * warmth);
+    const green = Math.round(neutral[1] + (golden[1] - neutral[1]) * warmth);
+    const blue = Math.round(neutral[2] + (golden[2] - neutral[2]) * warmth);
+    return `rgba(${red},${green},${blue},${alpha})`;
+  }
   function drawWarpStar(star, alpha) {
     projectWarp(warpHead, star.x, star.y, warp.pull, star.depth);
     projectWarp(warpTail, star.x, star.y, warp.trailPull, star.depth);
@@ -72,18 +92,19 @@
     if (visibility <= .01) return;
     const brightness = Math.min(1, alpha * (1 + warp.pull * .9)) * visibility;
     const lineWidth = Math.max(.55, star.size * (.3 + warp.pull * .36));
-    ctx.strokeStyle = `rgba(143,194,255,${brightness * .54})`;
+    const warmth = starWarpWarmth(warpHead);
+    ctx.strokeStyle = warpColor(warpPalette.trail, warmth, brightness * .54);
     ctx.lineWidth = lineWidth;
     ctx.beginPath(); ctx.moveTo(warpTail.x, warpTail.y); ctx.lineTo(warpHead.x, warpHead.y); ctx.stroke();
     // A short, brighter segment gives the wake a luminous head without a gradient per star.
     if (star.prominent || brightness > .48) {
-      ctx.strokeStyle = `rgba(236,246,255,${brightness * .82})`;
+      ctx.strokeStyle = warpColor(warpPalette.highlight, warmth, brightness * .82);
       ctx.lineWidth = Math.max(.42, lineWidth * .65);
       ctx.beginPath();
       ctx.moveTo(warpHead.x + (warpTail.x - warpHead.x) * .42, warpHead.y + (warpTail.y - warpHead.y) * .42);
       ctx.lineTo(warpHead.x, warpHead.y); ctx.stroke();
     }
-    ctx.fillStyle = `rgba(246,249,255,${brightness})`;
+    ctx.fillStyle = warpColor(warpPalette.core, warmth * .65, brightness);
     ctx.beginPath(); ctx.arc(warpHead.x, warpHead.y, Math.max(.4, star.size * .52), 0, Math.PI * 2); ctx.fill();
   }
   function resize() {

@@ -7,6 +7,11 @@
   --archive-line: #a9c9e028;
   --archive-width: 1440px;
   --archive-gutter: clamp(20px, 4vw, 60px);
+  --archive-columns: 6;
+  --archive-work-span: 2;
+  --archive-grid-gap: clamp(10px, 1vw, 14px);
+  --archive-card-inset: clamp(12px, 1.25vw, 18px);
+  --archive-section-spacing: clamp(22px, 2vw, 30px);
   display: flex;
   min-height: 100vh;
   min-height: 100svh;
@@ -101,7 +106,7 @@
   position: relative;
   display: flex;
   align-items: center;
-  min-height: clamp(340px, 49vh, 570px);
+  min-height: clamp(320px, 40vh, 470px);
   isolation: isolate;
   background: #080b10 url('./assets/owmoosa-archive-nebula.webp') center 47% / cover no-repeat;
 }
@@ -113,7 +118,7 @@
   background: linear-gradient(90deg, #05080be8 2%, #070a10ad 45%, #0b0e1520 100%),
     linear-gradient(0deg, #080b10 0%, #080b1000 33%);
 }
-#ow-archive .archive-hero .archive-inner { padding-block: 42px 54px; }
+#ow-archive .archive-hero .archive-inner { padding-block: 32px 40px; }
 #ow-archive .archive-signal {
   display: flex;
   align-items: center;
@@ -134,7 +139,7 @@
   max-width: 740px;
   margin-block: 19px 22px;
   color: var(--archive-text);
-  font-size: clamp(42px, 5.6vw, 82px);
+  font-size: clamp(42px, 5vw, 72px);
   font-weight: 700;
   line-height: 1.19;
   letter-spacing: -.075em;
@@ -167,13 +172,13 @@
 #ow-archive .archive-hero-cta span { color: #aadce6; font-size: 17px; }
 
 #ow-archive .archive-section { scroll-margin-top: 18px; }
-#ow-archive .archive-categories { padding-block: 14px 34px; }
+#ow-archive .archive-categories { padding-block: 14px var(--archive-section-spacing); }
 #ow-archive .archive-section-heading {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 15px;
-  margin-bottom: 17px;
+  margin-bottom: clamp(12px, 1.25vw, 17px);
 }
 #ow-archive .archive-section-heading h2 {
   color: var(--archive-text);
@@ -185,22 +190,22 @@
 }
 #ow-archive .archive-section-heading span { color: #889ba8; font: 500 11px/1.4 'Space Grotesk', sans-serif; letter-spacing: .13em; white-space: nowrap; }
 
-#ow-archive .archive-room-grid {
+#ow-archive :is(.archive-room-grid, .archive-work-grid) {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: clamp(8px, 1vw, 14px);
+  grid-template-columns: repeat(var(--archive-columns), minmax(0, 1fr));
+  gap: var(--archive-grid-gap);
 }
 #ow-archive .archive-room {
   position: relative;
   display: flex;
-  min-height: 145px;
-  min-height: clamp(125px, 12vw, 188px);
+  min-width: 0;
+  min-height: clamp(125px, 11vw, 168px);
   flex-direction: column;
   justify-content: flex-end;
   align-items: flex-start;
   isolation: isolate;
   overflow: hidden;
-  padding: 16px 13px;
+  padding: var(--archive-card-inset);
   border: 1px solid #a9c9e044;
   border-radius: 4px;
   background: #141b23;
@@ -227,8 +232,21 @@
 #ow-archive .archive-room:hover { border-color: #9ddbe6; box-shadow: 0 0 24px #9ddbe615; }
 #ow-archive .archive-room:hover::before { opacity: 1; transform: scale(1.055); }
 #ow-archive .archive-room small { color: #bcdbe5; font: 500 11px/1.4 'Space Grotesk', sans-serif; letter-spacing: .085em; }
-#ow-archive .archive-room strong { color: #f4f8fc; font-size: clamp(13px, 1.14vw, 16px); font-weight: 650; letter-spacing: -.04em; line-height: 1.4; margin-top: 4px; word-break: keep-all; }
-#ow-archive .archive-room-arrow { position: absolute; top: 11px; right: 12px; color: #e1f4f9; font: 400 15px/1 'Space Grotesk', sans-serif; opacity: .88; }
+#ow-archive .archive-room strong { color: #f4f8fc; font-size: clamp(13px, 1.14vw, 16px); font-weight: 650; letter-spacing: -.04em; line-height: 1.4; margin-top: 4px; word-break: keep-all; overflow-wrap: anywhere; }
+#ow-archive .archive-room-arrow {
+  position: absolute;
+  top: var(--archive-card-inset);
+  right: var(--archive-card-inset);
+  display: grid;
+  width: 25px;
+  height: 25px;
+  place-items: center;
+  border: 1px solid #b7d4dd44;
+  border-radius: 3px;
+  background: #0a101cc4;
+  color: #e1f4f9;
+  font: 400 15px/1 'Space Grotesk', sans-serif;
+}
 #ow-archive .archive-room-web { --archive-room-photo: url('./assets/owmoosa-archive-cockpit.webp'); }
 #ow-archive .archive-room-app { --archive-room-photo: url('./assets/owmoosa-archive-medical.webp'); }
 #ow-archive .archive-room-brainstorm { --archive-room-photo: url('./assets/owmoosa-archive-conference.webp'); }
@@ -237,22 +255,22 @@
 #ow-archive .archive-room-slop { --archive-room-photo: url('./assets/owmoosa-archive-ship.webp'); }
 
 #ow-archive .archive-work {
-  padding-block: 30px 38px;
+  padding-block: var(--archive-section-spacing);
   border-top: 1px solid var(--archive-line);
   background: var(--archive-surface);
 }
-#ow-archive .archive-work-grid { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: clamp(9px, 1vw, 14px); }
 #ow-archive .archive-work-card {
   position: relative;
   display: flex;
+  grid-column: span var(--archive-work-span);
   min-width: 0;
   flex-direction: column;
   justify-content: flex-end;
   align-items: flex-start;
-  min-height: clamp(140px, 14.2vw, 220px);
+  min-height: clamp(148px, 14vw, 212px);
   isolation: isolate;
   overflow: hidden;
-  padding: 18px 16px;
+  padding: var(--archive-card-inset);
   border: 1px solid #d2e6f02b;
   border-radius: 4px;
   color: #f4f8fc;
@@ -307,17 +325,6 @@
 #ow-archive .archive-work-card:hover .archive-work-art { transform: scale(1.045); }
 #ow-archive .archive-work-card > small { color: #acccda; font-size: 12px; margin-bottom: 5px; }
 #ow-archive .archive-work-card > strong { color: #f4f8fc; font-size: clamp(15px, 1.4vw, 21px); font-weight: 650; line-height: 1.4; letter-spacing: -.04em; word-break: keep-all; overflow-wrap: anywhere; }
-#ow-archive .archive-work-card > .archive-room-arrow {
-  top: 14px;
-  right: 15px;
-  display: grid;
-  width: 25px;
-  height: 25px;
-  place-items: center;
-  border: 1px solid #b7d4dd44;
-  border-radius: 3px;
-  background: #0a101cc4;
-}
 
 #ow-archive .archive-footer { margin-top: auto; border-top: 1px solid var(--archive-line); background: var(--archive-bg); }
 #ow-archive .archive-footer .archive-inner {
@@ -334,8 +341,7 @@
 @media (max-width: 1000px) {
   #ow-archive .archive-label { display: none; }
   #ow-archive .archive-hero { min-height: 320px; }
-  #ow-archive .archive-room { min-height: 126px; padding: 13px 10px; }
-  #ow-archive .archive-room-arrow { top: 9px; right: 9px; }
+  #ow-archive .archive-room { min-height: 126px; }
 }
 
 @media (min-width: 701px) and (max-height: 820px) {
@@ -347,7 +353,12 @@
   #ow-archive .archive-room { min-height: clamp(122px, 10vw, 148px); }
 }
 
+@media (max-width: 900px) {
+  #ow-archive { --archive-columns: 3; --archive-work-span: 1; }
+}
+
 @media (max-width: 700px) {
+  #ow-archive { --archive-card-inset: 10px; }
   #ow-archive .archive-header .archive-inner { min-height: 64px; gap: 12px; }
   #ow-archive .archive-header-nav { gap: 15px; }
   #ow-archive .archive-header-nav :is(a, button) { font-size: 11px; }
@@ -355,14 +366,10 @@
   #ow-archive .archive-hero::before { background: linear-gradient(90deg, #05080bea, #070a10a8 55%, #0b0e1538), linear-gradient(0deg, #080b10 0%, transparent 25%); }
   #ow-archive .archive-hero .archive-inner { padding-block: 30px 40px; }
   #ow-archive .archive-hero h1 { font-size: clamp(37px, 7.5vw, 52px); }
-  #ow-archive .archive-categories { padding-block: 14px 28px; }
-  #ow-archive .archive-room-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   #ow-archive .archive-room { min-height: clamp(115px, 21vw, 158px); }
-  #ow-archive .archive-work { padding-block: 24px 30px; }
-  #ow-archive .archive-work-card { min-height: 132px; padding: 12px 10px; }
+  #ow-archive .archive-work-card { min-height: clamp(132px, 25vw, 174px); }
   #ow-archive .archive-work-card > small { font-size: 10px; }
   #ow-archive .archive-work-card > strong { font-size: 14px; }
-  #ow-archive .archive-work-card > .archive-room-arrow { top: 10px; right: 10px; }
   #ow-archive .archive-work-art .calendar-art { padding-inline: 12px; }
   #ow-archive .archive-work-art .calendar-art .mini-days { gap: 3px; }
   #ow-archive .archive-work-art .calendar-art .mini-days i { height: 6px; }
@@ -370,7 +377,7 @@
 }
 
 @media (max-width: 470px) {
-  #ow-archive { --archive-gutter: 17px; }
+  #ow-archive { --archive-gutter: 17px; --archive-grid-gap: 7px; --archive-card-inset: 8px; }
   #ow-archive .archive-header .archive-inner { flex-wrap: wrap; gap: 0; padding-top: 15px; }
   #ow-archive .archive-brand { width: 100%; justify-content: space-between; gap: 10px; }
   #ow-archive .archive-wordmark { font-size: 16px; }
@@ -380,13 +387,13 @@
   #ow-archive .archive-hero p { font-size: 13px; line-height: 1.85; }
   #ow-archive .archive-signal { font-size: 10px; }
   #ow-archive .archive-hero-cta { margin-top: 21px; }
-  #ow-archive .archive-room-grid { gap: 7px; }
-  #ow-archive .archive-room { min-height: 104px; padding: 10px 8px; }
+  #ow-archive .archive-room { min-height: 112px; }
   #ow-archive .archive-room small { font-size: 9px; letter-spacing: .055em; }
-  #ow-archive .archive-room strong { font-size: 12px; }
-  #ow-archive .archive-room-arrow { font-size: 13px; }
-  #ow-archive .archive-work-grid { grid-template-columns: 1fr 1fr; }
-  #ow-archive .archive-work-card:first-child { grid-column: 1 / -1; min-height: 144px; }
+  #ow-archive .archive-room strong { font-size: 12px; min-height: 2.8em; }
+  #ow-archive .archive-room-arrow { width: 20px; height: 20px; font-size: 13px; }
+  #ow-archive .archive-work-card { min-height: 144px; }
+  #ow-archive .archive-work-card > small { font-size: 9px; }
+  #ow-archive .archive-work-card > strong { font-size: 12px; min-height: 2.8em; }
   #ow-archive .archive-footer .archive-inner { gap: 7px; font-size: 10px; line-height: 1.5; }
   #ow-archive .archive-footer .archive-wordmark { font-size: 10px; }
 }
