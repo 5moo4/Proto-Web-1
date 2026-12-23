@@ -1,6 +1,7 @@
-const CACHE = 'kana-speed-quiz-v6';
+const CACHE = 'kana-speed-quiz-v7';
 const PREFIX = 'kana-speed-quiz-';
-const ASSETS = ['./', './index.html', './styles.css', './app.js', './hiragana-additions.js', './katakana-additions.js', './manifest.webmanifest', './favicon.svg'];
+const SHARED_STYLES = ['../owmoosa-projects.css', '../owmoosa-logo-link.css'];
+const ASSETS = ['./', './index.html', './styles.css', './app.js', './hiragana-additions.js', './katakana-additions.js', './manifest.webmanifest', './favicon.svg', ...SHARED_STYLES];
 self.addEventListener('install', event => event.waitUntil(
   caches.open(CACHE).then(cache => cache.addAll(ASSETS.map(url => new Request(url, {cache:'reload'})))).then(() => self.skipWaiting())
 ));
@@ -12,7 +13,8 @@ self.addEventListener('activate', event => event.waitUntil((async () => {
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
   const scope = new URL(self.registration.scope);
-  if (event.request.method !== 'GET' || url.origin !== scope.origin || !url.pathname.startsWith(scope.pathname)) return;
+  const isSharedStyle = SHARED_STYLES.some(style => new URL(style, scope).pathname === url.pathname);
+  if (event.request.method !== 'GET' || url.origin !== scope.origin || (!url.pathname.startsWith(scope.pathname) && !isSharedStyle)) return;
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
     const cached = await cache.match(event.request, {ignoreSearch:true});

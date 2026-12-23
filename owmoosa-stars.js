@@ -1,13 +1,18 @@
 (() => {
-  const canvas = document.querySelector('#galaxy-stars');
-  const frame = document.querySelector('#frame');
+  const portal = document.querySelector('#ow-portal');
+  const canvas = portal?.querySelector('#galaxy-stars');
+  if (!canvas) return;
   const ctx = canvas.getContext('2d');
+  if (!ctx) return;
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   let width = 0, height = 0, stars = [], animation = null;
+  let pixelRatio = 0;
   let meteors = [], floaters = [], nextMeteor = 0, previousTime = 0;
   const pointer = { x: -9999, y: -9999, active: false };
   const view = { x: 0, y: 0 };
-  let hoverButton = null;
+  const warp = { progress: 0, cx: 0, cy: 0, radius: 0, pull: 0, trailPull: 0, fade: 1 };
+  const warpHead = { x: 0, y: 0, turn: 0 };
+  const warpTail = { x: 0, y: 0, turn: 0 };
   const shipImages = Array.from({ length: 3 }, (_, i) => {
     const image = new Image();
     image.addEventListener('load', () => {
@@ -16,10 +21,82 @@
     image.src = `./owmoosa-ship-sprite-${i + 1}.webp`;
     return image;
   });
+  function isVisible() {
+    return !portal.hidden && !canvas.hidden && !document.hidden;
+  }
+  function canDraw() {
+    return isVisible() && width > 0 && height > 0;
+  }
+  function resetWarp() {
+    warp.progress = 0;
+    warp.pull = 0;
+    warp.trailPull = 0;
+    warp.fade = 1;
+  }
+  function gravityAt(progress) {
+    return Math.pow(Math.min(1, progress / .56), 1.1);
+  }
+  function updateWarp(event) {
+    const { progress, cx, cy, radius } = event.detail || {};
+    if (!isVisible() || motion.matches || ![progress, cx, cy, radius].every(Number.isFinite) || progress <= 0) {
+      resetWarp();
+      return;
+    }
+    warp.progress = Math.min(1, progress);
+    warp.cx = cx; warp.cy = cy; warp.radius = Math.max(1, radius);
+    warp.pull = gravityAt(warp.progress);
+    // A longer apparent exposure follows the accelerating infall.
+    warp.trailPull = gravityAt(Math.max(0, warp.progress - (.024 + warp.pull * .115)));
+    const swallowed = Math.max(0, Math.min(1, (warp.progress - .46) / .24));
+    warp.fade = 1 - swallowed * swallowed * (3 - 2 * swallowed);
+  }
+  function projectWarp(target, x, y, pull, depth) {
+    const dx = x - warp.cx, dy = y - warp.cy;
+    const far = Math.min(1, Math.hypot(dx, dy) / (Math.max(width, height) * .68));
+    const contraction = Math.max(.035, 1 - pull * (.85 + .11 * Math.min(1, depth)));
+    const turn = pull * (.32 + (1 - far) * .62 + depth * .16);
+    const cos = Math.cos(turn), sin = Math.sin(turn);
+    target.x = warp.cx + (dx * cos - dy * sin) * contraction;
+    target.y = warp.cy + (dx * sin + dy * cos) * contraction;
+    target.turn = turn;
+  }
+  function horizonVisibility(point) {
+    const distance = Math.hypot(point.x - warp.cx, point.y - warp.cy);
+    const edge = Math.max(0, Math.min(1, (distance - warp.radius * .78) / (warp.radius * .32)));
+    return warp.fade * edge * edge * (3 - 2 * edge);
+  }
+  function drawWarpStar(star, alpha) {
+    projectWarp(warpHead, star.x, star.y, warp.pull, star.depth);
+    projectWarp(warpTail, star.x, star.y, warp.trailPull, star.depth);
+    const visibility = horizonVisibility(warpTail);
+    if (visibility <= .01) return;
+    const brightness = Math.min(1, alpha * (1 + warp.pull * .9)) * visibility;
+    const lineWidth = Math.max(.55, star.size * (.3 + warp.pull * .36));
+    ctx.strokeStyle = `rgba(143,194,255,${brightness * .54})`;
+    ctx.lineWidth = lineWidth;
+    ctx.beginPath(); ctx.moveTo(warpTail.x, warpTail.y); ctx.lineTo(warpHead.x, warpHead.y); ctx.stroke();
+    // A short, brighter segment gives the wake a luminous head without a gradient per star.
+    if (star.prominent || brightness > .48) {
+      ctx.strokeStyle = `rgba(236,246,255,${brightness * .82})`;
+      ctx.lineWidth = Math.max(.42, lineWidth * .65);
+      ctx.beginPath();
+      ctx.moveTo(warpHead.x + (warpTail.x - warpHead.x) * .42, warpHead.y + (warpTail.y - warpHead.y) * .42);
+      ctx.lineTo(warpHead.x, warpHead.y); ctx.stroke();
+    }
+    ctx.fillStyle = `rgba(246,249,255,${brightness})`;
+    ctx.beginPath(); ctx.arc(warpHead.x, warpHead.y, Math.max(.4, star.size * .52), 0, Math.PI * 2); ctx.fill();
+  }
   function resize() {
-    const bounds = frame.getBoundingClientRect();
-    width = bounds.width; height = bounds.height;
+    if (!isVisible()) { stop(); return false; }
+    const bounds = portal.getBoundingClientRect();
+    if (bounds.width <= 0 || bounds.height <= 0) {
+      width = height = 0;
+      stop();
+      return false;
+    }
     const dpr = Math.min(devicePixelRatio || 1, 2);
+    if (width === bounds.width && height === bounds.height && pixelRatio === dpr) return false;
+    width = bounds.width; height = bounds.height; pixelRatio = dpr;
     canvas.width = Math.round(width * dpr); canvas.height = Math.round(height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     stars = Array.from({ length: Math.round(1.5 * Math.min(1100, Math.max(240, Math.floor(width * height / 1100)))) }, () => {
@@ -30,6 +107,7 @@
     floaters = Array.from({ length: width < 700 ? 4 : 6 }, (_, i) => makeFloater(true, i % 3));
     meteors = []; nextMeteor = 0;
     restart();
+    return true;
   }
   function drawNebula(time) {
     ctx.save();
@@ -90,10 +168,18 @@
       const scale = f.size * 2 / Math.max(image.naturalWidth, image.naturalHeight);
       const shipWidth = image.naturalWidth * scale;
       const shipHeight = image.naturalHeight * scale;
+      const y = f.y + (motion.matches ? 0 : Math.sin(time * .0004 + f.phase) * 7);
       ctx.save();
-      ctx.translate(f.x, f.y + (motion.matches ? 0 : Math.sin(time * .0004 + f.phase) * 7));
-      ctx.rotate(f.angle);
-      ctx.globalAlpha = f.brightness;
+      if (warp.progress > 0) {
+        projectWarp(warpHead, f.x, y, warp.pull, .8);
+        ctx.translate(warpHead.x, warpHead.y);
+        ctx.rotate(f.angle + warpHead.turn);
+        ctx.globalAlpha = f.brightness * horizonVisibility(warpHead);
+      } else {
+        ctx.translate(f.x, y);
+        ctx.rotate(f.angle);
+        ctx.globalAlpha = f.brightness;
+      }
       ctx.drawImage(image, -shipWidth / 2, -shipHeight / 2, shipWidth, shipHeight);
       ctx.restore();
     }
@@ -125,7 +211,8 @@
         headRate: 5 + Math.random() * 9,
         tailRate: 3 + Math.random() * 10,
         hue: [32, 48, 185, 210, 265, 350][Math.floor(Math.random() * 6)] + Math.random() * 14,
-        curve: (Math.random() - .5) * .18 });
+        curve: (Math.random() - .5) * .18,
+        pointerOffsetX: 0, pointerOffsetY: 0 });
       nextMeteor = time + 700 + Math.random() * 1050;
     }
     meteors = meteors.filter(m => m.age < m.life && m.x > -300 && m.x < width + 300 && m.y > -300 && m.y < height + 300);
@@ -155,9 +242,34 @@
       const fadeIn = Math.min(1, m.age / .18);
       const remaining = Math.max(0, Math.min(1, (m.life - m.age) / m.fadeOut));
       const fadeOut = remaining * remaining * (3 - 2 * remaining);
-      const alpha = Math.min(1, m.brightness * Math.sqrt(scale) * pulse) * fadeIn * fadeOut;
-      const tx = m.x - length * ux, ty = m.y - length * uy;
-      const trail = ctx.createLinearGradient(tx, ty, m.x, m.y);
+      let alpha = Math.min(1, m.brightness * Math.sqrt(scale) * pulse) * fadeIn * fadeOut;
+      // Offset the visible wake together with its head, while retaining the original trajectory.
+      const dx = m.x - pointer.x, dy = m.y - pointer.y;
+      const distance = Math.hypot(dx, dy);
+      const repulsion = pointer.active ? Math.max(0, 1 - distance / 180) * 38 : 0;
+      const parallax = Math.min(18, 3 + 5 * scale);
+      const targetX = view.x * parallax + (distance > 1 ? dx / distance : -uy) * repulsion;
+      const targetY = view.y * parallax + (distance > 1 ? dy / distance : ux) * repulsion;
+      const pointerEase = Math.min(1, delta * 18);
+      m.pointerOffsetX += (targetX - m.pointerOffsetX) * pointerEase;
+      m.pointerOffsetY += (targetY - m.pointerOffsetY) * pointerEase;
+      let x = m.x + m.pointerOffsetX, y = m.y + m.pointerOffsetY;
+      let tx = x - length * ux, ty = y - length * uy;
+      let trailUx = ux, trailUy = uy;
+      if (warp.progress > 0) {
+        const depthInfluence = Math.min(1.2, .4 + scale * .4);
+        projectWarp(warpHead, x, y, warp.pull, depthInfluence);
+        projectWarp(warpTail, tx, ty, warp.trailPull, depthInfluence);
+        alpha *= horizonVisibility(warpTail);
+        if (alpha <= .005) continue;
+        x = warpHead.x; y = warpHead.y; tx = warpTail.x; ty = warpTail.y;
+        const wakeLength = Math.hypot(x - tx, y - ty);
+        if (wakeLength > .01) {
+          trailUx = (x - tx) / wakeLength;
+          trailUy = (y - ty) / wakeLength;
+        }
+      }
+      const trail = ctx.createLinearGradient(tx, ty, x, y);
       trail.addColorStop(0, `hsla(${m.hue},75%,65%,0)`);
       trail.addColorStop(.5, `hsla(${m.hue},80%,70%,${alpha * .3})`);
       trail.addColorStop(.85, `hsla(${m.hue},85%,80%,${alpha * .7})`);
@@ -166,123 +278,136 @@
       ctx.shadowColor = `hsla(${m.hue},85%,75%,${alpha})`; ctx.shadowBlur = Math.min(45, m.glow * scale * pulse);
       // Taper the wake toward its distant end instead of drawing a uniform line.
       ctx.beginPath(); ctx.moveTo(tx, ty);
-      ctx.lineTo(m.x - uy * size * .7, m.y + ux * size * .7);
-      ctx.lineTo(m.x + uy * size * .7, m.y - ux * size * .7);
+      ctx.lineTo(x - trailUy * size * .7, y + trailUx * size * .7);
+      ctx.lineTo(x + trailUy * size * .7, y - trailUx * size * .7);
       ctx.closePath(); ctx.fill();
-      const halo = ctx.createRadialGradient(m.x, m.y, 0, m.x, m.y, size * 4);
+      const halo = ctx.createRadialGradient(x, y, 0, x, y, size * 4);
       halo.addColorStop(0, `hsla(${m.hue},85%,85%,${alpha * .65})`);
       halo.addColorStop(1, `hsla(${m.hue},85%,65%,0)`);
-      ctx.fillStyle = halo; ctx.fillRect(m.x - size * 4, m.y - size * 4, size * 8, size * 8);
+      ctx.fillStyle = halo; ctx.fillRect(x - size * 4, y - size * 4, size * 8, size * 8);
       ctx.fillStyle = `hsla(${m.hue},45%,96%,${alpha})`;
-      ctx.beginPath(); ctx.arc(m.x, m.y, size, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      ctx.beginPath(); ctx.arc(x, y, size, 0, Math.PI * 2); ctx.fill(); ctx.restore();
     }
   }
   function draw(time) {
     animation = null;
+    if (!canDraw()) return;
     const delta = Math.min((time - previousTime) / 1000 || .016, .035);
     previousTime = time;
     ctx.clearRect(0, 0, width, height);
-    if (!frame.classList.contains('is-inside')) {
-      const step = delta * 60;
-      const targetViewX = pointer.active ? (pointer.x / width - .5) * 2 : 0;
-      const targetViewY = pointer.active ? (pointer.y / height - .5) * 2 : 0;
-      view.x += (targetViewX - view.x) * Math.min(1, delta * 4);
-      view.y += (targetViewY - view.y) * Math.min(1, delta * 4);
-      const buttonBounds = hoverButton?.getBoundingClientRect();
-      const frameBounds = buttonBounds ? frame.getBoundingClientRect() : null;
-      const attractor = buttonBounds ? { x: buttonBounds.left + buttonBounds.width / 2 - frameBounds.left, y: buttonBounds.top + buttonBounds.height / 2 - frameBounds.top } : null;
-      drawNebula(time);
-      for (const star of stars) {
-        if (!motion.matches) {
-          const baseX = star.homeX + view.x * star.depth * 32 + Math.sin(time * .00015 + star.phase) * star.depth * 8;
-          const baseY = star.homeY + view.y * star.depth * 21 + Math.cos(time * .00012 + star.phase) * star.depth * 5;
-          const dx = star.x - pointer.x, dy = star.y - pointer.y;
-          const distance = Math.hypot(dx, dy);
-          if (pointer.active && !attractor && distance < 180) {
-            const force = (1 - distance / 180) * 2.2 * star.depth * step;
-            star.vx += (dx / Math.max(distance, 1)) * force;
-            star.vy += (dy / Math.max(distance, 1)) * force;
-          }
-          if (attractor && Math.hypot(baseX - attractor.x, baseY - attractor.y) < 210) {
-            const angle = star.phase + time * .00035 * (.5 + star.depth);
-            const radius = 65 + star.depth * 52;
-            star.vx += (attractor.x + Math.cos(angle) * radius - star.x) * .012 * step;
-            star.vy += (attractor.y + Math.sin(angle) * radius * .5 - star.y) * .012 * step;
-          } else {
-            star.vx += (baseX - star.x) * .008 * step;
-            star.vy += (baseY - star.y) * .008 * step;
-          }
-          const damping = Math.pow(.87, step);
-          star.vx *= damping; star.vy *= damping;
-          star.x += star.vx * step; star.y += star.vy * step;
+    const step = delta * 60;
+    const targetViewX = pointer.active ? (pointer.x / width - .5) * 2 : 0;
+    const targetViewY = pointer.active ? (pointer.y / height - .5) * 2 : 0;
+    view.x += (targetViewX - view.x) * Math.min(1, delta * 4);
+    view.y += (targetViewY - view.y) * Math.min(1, delta * 4);
+    drawNebula(time);
+    for (const star of stars) {
+      if (!motion.matches) {
+        const baseX = star.homeX + view.x * star.depth * 32 + Math.sin(time * .00015 + star.phase) * star.depth * 8;
+        const baseY = star.homeY + view.y * star.depth * 21 + Math.cos(time * .00012 + star.phase) * star.depth * 5;
+        const dx = star.x - pointer.x, dy = star.y - pointer.y;
+        const distance = Math.hypot(dx, dy);
+        if (pointer.active && distance < 180) {
+          const force = (1 - distance / 180) * 2.2 * star.depth * step;
+          star.vx += (dx / Math.max(distance, 1)) * force;
+          star.vy += (dy / Math.max(distance, 1)) * force;
         }
-        const shimmer = motion.matches ? .7 : Math.pow(.5 + .5 * Math.sin(time * star.twinkleRate + star.phase), star.twinklePower);
-        const alpha = star.minBrightness + (star.maxBrightness - star.minBrightness) * shimmer;
-        if (star.prominent) {
-          const glow = ctx.createRadialGradient(star.x, star.y, 0, star.x, star.y, star.size * 7);
-          glow.addColorStop(0, `rgba(237,239,244,${alpha * .55})`);
-          glow.addColorStop(.3, `rgba(205,209,218,${alpha * .12})`);
-          glow.addColorStop(1, 'rgba(205,209,218,0)');
-          ctx.fillStyle = glow; ctx.fillRect(star.x - star.size * 7, star.y - star.size * 7, star.size * 14, star.size * 14);
-          ctx.strokeStyle = `rgba(239,241,245,${alpha * .6})`; ctx.lineWidth = .7;
-          const ray = star.size * (2 + shimmer * 2);
-          if (star.shape !== 0) {
-            ctx.beginPath();
-            const angle = star.orientation;
-            const axes = star.shape === 3 ? 3 : star.shape === 6 ? 4 : star.shape === 5 ? 1 : 2;
-            for (let j = 0; j < axes; j++) {
-              const a = angle + j * Math.PI / axes;
-              const reach = ray * (star.shape === 5 ? 1.45 : j % 2 === 0 ? 1 : star.aspect);
-              ctx.moveTo(star.x - Math.cos(a) * reach, star.y - Math.sin(a) * reach);
-              ctx.lineTo(star.x + Math.cos(a) * reach, star.y + Math.sin(a) * reach);
-            }
-            ctx.stroke();
-          }
-        }
-        ctx.fillStyle = `rgba(243,244,247,${alpha})`;
-        const core = star.size * (star.prominent ? .62 : 1);
-        ctx.beginPath();
-        if (star.shape === 2) {
-          ctx.moveTo(star.x, star.y - core * 1.4);
-          ctx.lineTo(star.x + core, star.y);
-          ctx.lineTo(star.x, star.y + core * 1.4);
-          ctx.lineTo(star.x - core, star.y); ctx.closePath();
-        } else if (star.shape === 4 || star.shape === 5) {
-          ctx.ellipse(star.x, star.y, core * 1.2, core * .65, star.orientation, 0, Math.PI * 2);
-        } else {
-          ctx.arc(star.x, star.y, core, 0, Math.PI * 2);
-        }
-        ctx.fill();
+        star.vx += (baseX - star.x) * .008 * step;
+        star.vy += (baseY - star.y) * .008 * step;
+        const damping = Math.pow(.87, step);
+        star.vx *= damping; star.vy *= damping;
+        star.x += star.vx * step; star.y += star.vy * step;
       }
-      drawFloaters(time, delta);
-      drawMeteors(time, delta);
+      const shimmer = motion.matches ? .7 : Math.pow(.5 + .5 * Math.sin(time * star.twinkleRate + star.phase), star.twinklePower);
+      const alpha = star.minBrightness + (star.maxBrightness - star.minBrightness) * shimmer;
+      if (warp.progress > .008) {
+        drawWarpStar(star, alpha);
+        continue;
+      }
+      if (star.prominent) {
+        const glow = ctx.createRadialGradient(star.x, star.y, 0, star.x, star.y, star.size * 7);
+        glow.addColorStop(0, `rgba(237,239,244,${alpha * .55})`);
+        glow.addColorStop(.3, `rgba(205,209,218,${alpha * .12})`);
+        glow.addColorStop(1, 'rgba(205,209,218,0)');
+        ctx.fillStyle = glow; ctx.fillRect(star.x - star.size * 7, star.y - star.size * 7, star.size * 14, star.size * 14);
+        ctx.strokeStyle = `rgba(239,241,245,${alpha * .6})`; ctx.lineWidth = .7;
+        const ray = star.size * (2 + shimmer * 2);
+        if (star.shape !== 0) {
+          ctx.beginPath();
+          const angle = star.orientation;
+          const axes = star.shape === 3 ? 3 : star.shape === 6 ? 4 : star.shape === 5 ? 1 : 2;
+          for (let j = 0; j < axes; j++) {
+            const a = angle + j * Math.PI / axes;
+            const reach = ray * (star.shape === 5 ? 1.45 : j % 2 === 0 ? 1 : star.aspect);
+            ctx.moveTo(star.x - Math.cos(a) * reach, star.y - Math.sin(a) * reach);
+            ctx.lineTo(star.x + Math.cos(a) * reach, star.y + Math.sin(a) * reach);
+          }
+          ctx.stroke();
+        }
+      }
+      ctx.fillStyle = `rgba(243,244,247,${alpha})`;
+      const core = star.size * (star.prominent ? .62 : 1);
+      ctx.beginPath();
+      if (star.shape === 2) {
+        ctx.moveTo(star.x, star.y - core * 1.4);
+        ctx.lineTo(star.x + core, star.y);
+        ctx.lineTo(star.x, star.y + core * 1.4);
+        ctx.lineTo(star.x - core, star.y); ctx.closePath();
+      } else if (star.shape === 4 || star.shape === 5) {
+        ctx.ellipse(star.x, star.y, core * 1.2, core * .65, star.orientation, 0, Math.PI * 2);
+      } else {
+        ctx.arc(star.x, star.y, core, 0, Math.PI * 2);
+      }
+      ctx.fill();
     }
-    if (!motion.matches && !document.hidden && !frame.classList.contains('is-inside')) animation = requestAnimationFrame(draw);
+    drawFloaters(time, delta);
+    drawMeteors(time, delta);
+    if (!motion.matches && canDraw()) animation = requestAnimationFrame(draw);
   }
-  function restart() {
+  function stop() {
     if (animation !== null) cancelAnimationFrame(animation);
     animation = null;
+  }
+  function restart() {
+    stop();
+    if (!canDraw()) return;
     previousTime = performance.now();
     nextMeteor = previousTime + 1000;
     meteors = [];
-    if (!document.hidden) draw(performance.now());
+    draw(previousTime);
   }
-  frame.addEventListener('pointermove', event => {
-    const bounds = frame.getBoundingClientRect();
+  function clearPointer() { pointer.active = false; }
+  function syncVisibility() {
+    if (!isVisible()) {
+      resetWarp();
+      clearPointer();
+      stop();
+      return;
+    }
+    if (!resize()) restart();
+  }
+  function updatePointer(event) {
+    if (!canDraw() || motion.matches || event.isPrimary === false) return;
+    const bounds = portal.getBoundingClientRect();
     pointer.x = event.clientX - bounds.left; pointer.y = event.clientY - bounds.top;
     pointer.active = true;
+  }
+  portal.addEventListener('pointermove', updatePointer);
+  portal.addEventListener('pointerdown', updatePointer);
+  portal.addEventListener('pointerleave', clearPointer);
+  portal.addEventListener('pointercancel', clearPointer);
+  portal.addEventListener('pointerup', event => { if (event.pointerType !== 'mouse') clearPointer(); });
+  window.addEventListener('blur', clearPointer);
+  new ResizeObserver(resize).observe(portal);
+  const visibilityObserver = new MutationObserver(syncVisibility);
+  visibilityObserver.observe(portal, { attributes: true, attributeFilter: ['hidden'] });
+  visibilityObserver.observe(canvas, { attributes: true, attributeFilter: ['hidden'] });
+  document.addEventListener('owmoosa:warp-progress', updateWarp);
+  document.addEventListener('visibilitychange', syncVisibility);
+  motion.addEventListener('change', () => {
+    if (motion.matches) resetWarp();
+    clearPointer(); view.x = 0; view.y = 0;
+    syncVisibility();
   });
-  frame.addEventListener('pointerleave', () => { pointer.active = false; });
-  document.querySelectorAll('[data-space]').forEach(button => {
-    button.addEventListener('pointerenter', () => { hoverButton = button; });
-    button.addEventListener('pointerleave', () => { hoverButton = null; });
-    button.addEventListener('focus', () => { hoverButton = button; });
-    button.addEventListener('blur', () => { hoverButton = null; });
-    button.addEventListener('click', () => { hoverButton = null; pointer.active = false; });
-  });
-  frame.addEventListener('pointerup', event => { if (event.pointerType !== 'mouse') pointer.active = false; });
-  new ResizeObserver(resize).observe(frame);
-  new MutationObserver(restart).observe(frame, { attributes: true, attributeFilter: ['class'] });
-  document.addEventListener('visibilitychange', restart);
-  motion.addEventListener('change', restart);
+  syncVisibility();
 })();

@@ -1,0 +1,90 @@
+/* Shared archive wordmark for pages outside the main archive. */
+.owmoosa-home-logo {
+  box-sizing: border-box;
+  position: fixed;
+  z-index: 1000;
+  top: max(12px, env(safe-area-inset-top));
+  left: max(14px, env(safe-area-inset-left));
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 44px;
+  padding: 0 13px;
+  border: 1px solid #9ebdcd66;
+  border-radius: 6px;
+  background: #0b1118eb;
+  color: #f2f7fb;
+  font: 600 13px/1 'Space Grotesk', system-ui, sans-serif;
+  letter-spacing: .13em;
+  white-space: nowrap;
+  text-decoration: none;
+  backdrop-filter: blur(8px);
+  transition: border-color .2s, background .2s;
+  -webkit-tap-highlight-color: transparent;
+}
+.owmoosa-home-logo span {
+  color: #b8e9f5;
+  font-size: 10px;
+  font-weight: 400;
+  letter-spacing: 0;
+  transform: translateY(-2px);
+}
+.owmoosa-home-logo:hover { background: #1c2e3b; border-color: #a5d9ec; }
+.owmoosa-home-logo:focus-visible { outline: 2px solid #83d7fa; outline-offset: 3px; }
+
+/* The dedicated calendar scroll area leaves its wordmark in the top row. */
+@media (max-width: 760px) {
+  .owmoosa-calendar > .owmoosa-home-logo {
+    position: static;
+    align-self: flex-start;
+    flex-shrink: 0;
+    margin: max(8px, env(safe-area-inset-top)) 0 0 max(14px, env(safe-area-inset-left));
+  }
+}
+
+/* Preserve the project/category links without placing them under the wordmark. */
+.owmoosa-project-header {
+  min-height: 68px;
+  align-items: center;
+  padding: 12px 24px 12px 154px;
+}
+.owmoosa-project-header a:not(.owmoosa-home-logo) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+}
+.owmoosa-detail-page > main > .back {
+  display: flex;
+  width: fit-content;
+  max-width: 50%;
+  align-items: center;
+  justify-content: flex-end;
+  margin-left: auto;
+  min-height: 44px;
+  padding: 12px 0;
+  text-align: right;
+  line-height: 20px;
+}
+.owmoosa-higgsfield-quiz { padding-top: max(68px, calc(env(safe-area-inset-top) + 56px)); }
+
+/* Keep the armory's gallery return, shop identity, and sound control distinct. */
+.owmoosa-armory-page .masthead { height: 88px; }
+.owmoosa-armory-page .masthead .back { align-self: flex-end; padding: 4px 0 6px; min-height: 32px; }
+
+@media (max-width: 520px) {
+  .owmoosa-project-header {
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 2px;
+    padding: 8px 15px 8px 146px;
+  }
+  .owmoosa-project-header a:not(.owmoosa-home-logo) { min-height: 28px; }
+}
+@media (max-width: 650px) {
+  .owmoosa-armory-page .masthead { height: 108px; padding-top: 52px; }
+  .owmoosa-armory-page .masthead .back { align-self: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .owmoosa-home-logo { transition: none; }
+}

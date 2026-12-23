@@ -1,0 +1,70 @@
+#ow-portal {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  overflow: hidden;
+  isolation: isolate;
+  background: #03060d url('./assets/owmoosa-archive-nebula.webp') center / cover no-repeat;
+  overscroll-behavior: contain;
+  touch-action: pinch-zoom;
+}
+#ow-portal[hidden] { display: none !important; }
+#ow-portal *, #ow-portal *::before, #ow-portal *::after { box-sizing: border-box; }
+#ow-portal .portal-canvas, #ow-portal #galaxy-stars {
+  position: fixed;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+#ow-portal #galaxy-stars { z-index: 0; }
+#ow-portal #portal-field { z-index: 1; }
+#ow-portal #portal-particles { z-index: 2; }
+#ow-portal::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  background: radial-gradient(ellipse at center, transparent 42%, #02040c26 100%);
+  pointer-events: none;
+}
+#ow-portal::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  opacity: 0;
+  background: #080b10;
+  pointer-events: none;
+}
+#ow-portal #portal-enter {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  width: 100%;
+  height: 100%;
+  display: block;
+  margin: 0;
+  padding: 0;
+  cursor: pointer;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: transparent;
+  appearance: none;
+  touch-action: pinch-zoom;
+  -webkit-tap-highlight-color: transparent;
+}
+#ow-portal #portal-enter:focus-visible { outline: 2px solid #c4e3ffb0; outline-offset: -8px; }
+#ow-portal #portal-enter:disabled { cursor: default; }
+#ow-portal.is-warping::after { animation: portal-fadeout 2.65s linear both; }
+@keyframes portal-fadeout {
+  0%, 77% { opacity: 0; }
+  88% { opacity: .18; }
+  96% { opacity: .76; }
+  100% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #ow-portal.is-warping::after { animation: none; }
+}

@@ -105,3 +105,4 @@ main { max-width: 1440px; padding: 32px 40px 80px; }
 }
 @media(max-width:360px) { .atlas-header { padding: 20px; } .atlas-header h1 { font-size: 28px; } }
 @media(prefers-reduced-motion:reduce) { .primary:active, .fab:active { transform: none; } }
+.atlas-back { display: table; min-height: 44px; margin: max(0px, calc(env(safe-area-inset-top) - 10px)) 0 18px auto; padding: 12px 0; color: #c8d8df; font-size: 12px; line-height: 20px; text-decoration: none; }

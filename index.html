@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ko">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#12130f">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#080b10">
 <title>OWMOOSA — A Small World After Dark</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&family=Orbitron:wght@500;600&family=Space+Grotesk:wght@400;500;600&display=swap');
@@ -12,23 +12,114 @@
 .inside-copy{top:clamp(92px,18vh,155px)!important;left:clamp(28px,11.5vw,176px);max-width:min(470px,75vw)}.inside-copy h2{font-size:clamp(42px,5.4vw,66px);line-height:1.04;margin:13px 0}.inside-copy p{font-size:13px;line-height:1.7;margin:0}.back{position:fixed!important;z-index:100!important;left:clamp(22px,5.2vw,82px)!important;bottom:max(22px,env(safe-area-inset-bottom))!important;padding:12px 16px!important;border:1px solid #d8bd8290!important;background:#11100edb!important;color:#f1e9d9!important;backdrop-filter:blur(8px);font:11px 'DM Mono',monospace!important;letter-spacing:.08em}.back[hidden]{display:none!important}.is-inside #back:not([hidden]){display:flex!important;align-items:center;min-height:44px}.is-inside .inside-copy{top:clamp(88px,17vh,140px)!important}@media(max-height:620px){.inside-copy{top:clamp(72px,12vh,90px)!important}.inside-copy h2{font-size:clamp(38px,4.5vw,52px);margin:9px 0}.inside-copy p{font-size:12px;line-height:1.55}.back{bottom:max(12px,env(safe-area-inset-bottom))!important}.is-inside .inside-copy{top:clamp(68px,11vh,82px)!important}}@media(max-width:700px){.inside-copy{left:7%!important;max-width:86vw}.inside-copy h2{font-size:clamp(40px,9vw,58px)}.back{left:7%!important;bottom:max(20px,env(safe-area-inset-bottom))!important}}@media(max-width:700px) and (max-height:620px){.inside-copy{top:66px!important}.inside-copy h2{font-size:clamp(36px,8vw,48px);margin:8px 0}.inside-copy p{font-size:11px}}
 </style>
 <link rel="stylesheet" href="./owmoosa-projects.css?v=gallery-layout-2">
+<link rel="stylesheet" href="./owmoosa-portal.css?v=warp-3">
+<link rel="stylesheet" href="./owmoosa-archive.css?v=recent-1">
+<link rel="stylesheet" href="./owmoosa-all.css?v=gallery-cards-1">
+<style>#frame[hidden]{display:none!important}</style>
 </head>
-<body><main class="frame" id="frame"><canvas id="galaxy-stars" aria-hidden="true"></canvas><div class="brand">OWM<span>OO</span>SA <span>®</span></div><div class="note">A PERSONAL UNIVERSE &nbsp; / &nbsp; 01</div><div class="room"><div class="ceiling"></div><div class="back-wall"></div><div class="moulding"></div><div class="floor"></div><div class="window" aria-hidden="true"></div><div class="orb" aria-hidden="true"></div><div class="orb-trail" aria-hidden="true"></div><div class="lamp"></div><div class="plant" aria-hidden="true"></div>
+<body>
+<section id="ow-portal" aria-label="우주 입구" hidden>
+  <canvas id="galaxy-stars" class="portal-canvas" aria-hidden="true"></canvas>
+  <canvas id="portal-field" class="portal-canvas" aria-hidden="true"></canvas>
+  <canvas id="portal-particles" class="portal-canvas" aria-hidden="true"></canvas>
+  <button id="portal-enter" type="button" aria-label="아카이브 입장"></button>
+</section>
+<main id="ow-archive" hidden>
+  <header class="archive-header">
+    <div class="archive-inner">
+      <div class="archive-brand">
+        <a class="archive-wordmark" href="#archive" data-route="archive" aria-label="OWMOOSA 메인으로">OWMOOSA<span>®</span></a>
+        <span class="archive-label">PERSONAL AI ARCHIVE</span>
+      </div>
+      <nav class="archive-header-nav" aria-label="아카이브 메뉴">
+        <a href="#archive-categories">공간 탐색</a>
+        <a href="#archive-work">주요 작업</a>
+        <button class="archive-gate-link" type="button" data-route="gate"><span aria-hidden="true">←</span> 입구로</button>
+      </nav>
+    </div>
+  </header>
 
-<div class="copy"><div class="eyebrow">A SMALL WORLD AFTER DARK</div><h1>여기서부터<br><em>시작되는</em> 밤</h1><p>만드는 일과 상상하는 일이 머무는 곳.<br>문을 열면, 나만의 작은 세계가 펼쳐집니다.</p><nav class="entry-choices" aria-label="공간 선택"><button class="enter" data-space="projects">프로젝트 / 웹</button><button class="enter" data-space="project5">프로젝트 / 앱</button><button class="enter" data-space="brainstorm">브레인스토밍</button><button class="enter" data-space="project4">반응형갤러리</button><button class="enter" data-space="images">이미지갤러리</button><button class="enter" data-space="project6">슬롭갤러리</button></nav></div>
-<div class="door" aria-hidden="true"><div class="light-leak"></div><div class="doorframe"></div><div class="door-leaf"><div class="plate">OWMOOSA</div><div class="knob"></div></div></div>
-<div class="desk" aria-hidden="true"><div class="desk-top"></div><div class="desk-leg a"></div><div class="desk-leg b"></div><div class="book-stack"></div><div class="desk-light"></div></div>
+  <section class="archive-hero" aria-labelledby="archive-title">
+    <div class="archive-inner">
+      <div class="archive-signal">A PERSONAL UNIVERSE</div>
+      <h1 id="archive-title">AI로 만들고,<br><em>상상한 모든 것.</em></h1>
+      <p>아이디어에서 출발해 실제로 구현한 프로젝트와 다듬어지지 않은 실험까지 기록하는 개인 아카이브.</p>
+      <button class="archive-hero-cta" type="button" data-route="all">프로젝트 탐색 <span aria-hidden="true">↗</span></button>
+    </div>
+  </section>
 
-<div class="footer">A PLACE FOR THINGS STILL BECOMING</div><div class="step" id="step">01 — 현관</div></div>
-<section class="inside" aria-label="작업실과 프로젝트"><div class="inside-copy"><div class="eyebrow">WEB PROJECTS</div><h2>프로젝트 / 웹</h2><p>아이디어가 실제로 움직이기 시작하는 곳.</p></div><div class="project-shelf"><p class="shelf-heading">PROJECTS ON THE DESK &nbsp; / &nbsp; 05</p><div class="project-grid"><a class="project-card" href="./noonting/seoulcalendar.html"><span class="project-art calendar-art" aria-hidden="true"><strong>SEOUL / 12</strong><span class="mini-days"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><small>EXHIBITION CALENDAR</small></span><span class="project-info"><small>PROJECT 01</small><strong>서울 전시 캘린더</strong><span>서울의 전시를 한눈에 살펴보는 달력</span></span></a><a class="project-card" href="./JP-quiz/index.html"><span class="project-art quiz-art" aria-hidden="true"><b>3 SEC</b></span><span class="project-info"><small>PROJECT 02</small><strong>가나 스피드 퀴즈</strong><span>히라가나와 가타카나를 빠르게 읽기</span></span></a><a class="project-card" href="./higgsfield/index.html"><span class="project-art higgsfield-art" aria-hidden="true"><small>FIELD GUIDE</small><b>/127</b><small>IMAGE · VIDEO · CAMERA</small></span><span class="project-info"><small>PROJECT 03</small><strong>힉스필드 명령어 단어장</strong><span>127개 명령어를 검색하고 모아두는 나만의 단어장</span></span></a><a class="project-card" href="./ai-service-vocabulary/index.html"><span class="project-art vocabulary-art" aria-hidden="true"><small>INTERACTIVE ATLAS</small><b>AI</b><small>BUILD · CONNECT · DEPLOY</small></span><span class="project-info"><small>PROJECT 04</small><strong>AI 서비스 만들기 단어장</strong><span>비전공자를 위한 쉬운 용어 설명과 3초 스피드퀴즈</span></span></a><a class="project-card" href="./ai-service-vocabulary/explore.html"><span class="project-art vocabulary-art" aria-hidden="true"><small>INTERACTIVE ATLAS</small><b>PLAY</b><small>UI · SERVER · AI</small></span><span class="project-info"><small>PROJECT 05</small><strong>체험형단어장</strong><span>직접 조작하며 배우는 UI와 서비스 작동 원리</span></span></a></div></div><div class="project4-posts" hidden><article class="interactive-project"><p class="shelf-heading">POST 01</p><a class="storm-post-card" href="./owmoosa-storm-post.html"><span class="storm-post-art" aria-hidden="true">ϟ</span><span><small>INTERACTIVE WEATHER</small><strong>비와 천둥번개</strong><span>마우스에 반응하는 폭풍의 밤</span></span></a></article><article class="interactive-project"><p class="shelf-heading volcano-heading">POST 02</p><a class="storm-post-card volcano-post-card" href="./owmoosa-volcano-post.html"><span class="storm-post-art volcano-post-art" aria-hidden="true"></span><span><small>INTERACTIVE DISASTER</small><strong>화산 분출</strong><span>화산재와 용암 암석이 쏟아지는 순간</span></span></a></article><article class="interactive-project"><p class="shelf-heading gravity-heading">POST 03</p><a class="storm-post-card gravity-post-card" href="./owmoosa-armory.html"><span class="storm-post-art gravity-post-art" aria-hidden="true"></span><span><small>THE GLADIATORS ARMORY</small><strong>검투사의 무기고</strong><span>57자루의 마법검, 당신의 선택은</span></span></a></article></div></section>
-<button class="back" id="back" hidden><span>←</span> 메인화면으로 돌아가기</button></main>
-<script>
-const frame=document.querySelector('#frame');
-const spaces={project4:{label:'INTERACTIVE GALLERY',title:'반응형갤러리',description:'움직임과 빛에 반응하는 장면들을 만나보세요.'},project5:{label:'APP PROJECTS',title:'프로젝트 / 앱',description:'앱 프로젝트를 모아둘 공간입니다. 콘텐츠를 준비하고 있어요.'},project6:{label:'SLOP GALLERY',title:'슬롭갤러리',description:'콘텐츠를 준비하고 있어요.'},projects:{label:'WEB PROJECTS',title:'프로젝트 / 웹',description:'아이디어가 실제로 움직이기 시작하는 곳.'},images:{label:'IMAGE GALLERY',title:'이미지갤러리',description:'이미지와 영상이 놓일 공간입니다. 콘텐츠를 준비하고 있어요.'},brainstorm:{label:'BRAINSTORMING',title:'브레인스토밍',description:'AI와 미래에 관한 생각을 모아둘 공간입니다. 콘텐츠를 준비하고 있어요.'}};
-document.querySelectorAll('[data-space]').forEach(button=>button.addEventListener('click',()=>{const key=button.dataset.space;frame.dataset.space=key;const space=spaces[key];const inside=document.querySelector('.inside');inside.querySelector('.eyebrow').textContent=space.label;inside.querySelector('h2').innerHTML=space.title;inside.querySelector('.inside-copy p').textContent=space.description;inside.querySelector('.project-shelf').hidden=key!=='projects';inside.querySelector('.project4-posts').hidden=key!=='project4';frame.classList.add('is-inside');document.querySelector('#back').hidden=false;document.querySelector('#step').textContent='02 — '+button.textContent.replace('↗','').trim();inside.scrollTop=0;}));
-document.querySelector('#back').addEventListener('click',()=>{frame.classList.remove('is-inside');delete frame.dataset.space;document.querySelector('#back').hidden=true;document.querySelector('#step').textContent='01 — 현관'});
-window.addEventListener('pointermove',event=>{if(matchMedia('(pointer:fine)').matches){frame.style.setProperty('--x',((event.clientX/innerWidth)-.5).toFixed(3));frame.style.setProperty('--y',((event.clientY/innerHeight)-.5).toFixed(3))}});
-window.addEventListener('keydown',event=>{if(event.key==='Escape'&&frame.classList.contains('is-inside'))document.querySelector('#back').click()});
-if(location.hash==='#projects')document.querySelector('[data-space=projects]').click();
-if(location.hash==='#project4'){document.querySelector('[data-space=project4]').click();history.replaceState(null,'',location.href.split('#')[0]);}
-</script><script src="./owmoosa-stars.js?v=ship-sprites-1" defer></script></body></html>
+  <section class="archive-section archive-categories" id="archive-categories" aria-labelledby="archive-categories-title">
+    <div class="archive-inner">
+      <div class="archive-section-heading"><h2 id="archive-categories-title">어떤 세계를 탐험할까요?</h2><span>EXPLORE</span></div>
+      <div class="archive-room-grid">
+        <button type="button" class="archive-room archive-room-web" data-open-space="projects" aria-label="프로젝트 / 웹">
+          <span class="archive-room-arrow" aria-hidden="true">↗</span><small>WEB</small><strong>프로젝트 / 웹</strong>
+        </button>
+        <button type="button" class="archive-room archive-room-app" data-open-space="project5" aria-label="프로젝트 / 앱">
+          <span class="archive-room-arrow" aria-hidden="true">↗</span><small>APP</small><strong>프로젝트 / 앱</strong>
+        </button>
+        <button type="button" class="archive-room archive-room-brainstorm" data-open-space="brainstorm" aria-label="브레인스토밍">
+          <span class="archive-room-arrow" aria-hidden="true">↗</span><small>IDEAS</small><strong>브레인스토밍</strong>
+        </button>
+        <button type="button" class="archive-room archive-room-interactive" data-open-space="project4" aria-label="반응형갤러리">
+          <span class="archive-room-arrow" aria-hidden="true">↗</span><small>INTERACTIVE</small><strong>반응형갤러리</strong>
+        </button>
+        <button type="button" class="archive-room archive-room-images" data-open-space="images" aria-label="이미지갤러리">
+          <span class="archive-room-arrow" aria-hidden="true">↗</span><small>VISUALS</small><strong>이미지갤러리</strong>
+        </button>
+        <button type="button" class="archive-room archive-room-slop" data-open-space="project6" aria-label="슬롭갤러리">
+          <span class="archive-room-arrow" aria-hidden="true">↗</span><small>SLOP</small><strong>슬롭갤러리</strong>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <section class="archive-section archive-work" id="archive-work" aria-labelledby="archive-work-title">
+    <div class="archive-inner">
+      <div class="archive-section-heading"><h2 id="archive-work-title">만들어 본 것들</h2><span>RECENT WORK</span></div>
+      <div class="archive-work-grid" id="archive-recent-works"></div>
+    </div>
+  </section>
+
+  <footer class="archive-footer">
+    <div class="archive-inner"><span class="archive-wordmark">OWMOOSA®</span><span>인공지능과 함께 만들어가는 개인 아카이브</span></div>
+  </footer>
+</main>
+<main id="ow-all" hidden>
+  <header class="all-header">
+    <div class="all-inner">
+      <a class="all-wordmark" href="#archive" data-route="archive" aria-label="OWMOOSA 메인으로">OWMOOSA<span>®</span></a>
+      <a class="all-home" href="#archive" data-route="archive"><span aria-hidden="true">←</span> 메인으로</a>
+    </div>
+  </header>
+  <section class="all-hero" aria-labelledby="all-title">
+    <div class="all-inner">
+      <div>
+        <h1 id="all-title">전체 프로젝트</h1>
+        <p>여섯 개 공간에 기록된 프로젝트와 아이디어, AI 실험물을 한곳에서 만나보세요.</p>
+      </div>
+      <div class="all-count" id="all-project-count">8개 작업</div>
+    </div>
+  </section>
+  <div class="all-inner all-groups" id="all-project-groups"></div>
+</main>
+<main class="frame is-inside" id="frame" hidden>
+<header class="gallery-navbar"><a class="gallery-identity" href="#archive" data-route="archive" aria-label="OWMOOSA 메인으로"><div class="brand">OWM<span>OO</span>SA <span>®</span></div><div class="note">A PERSONAL UNIVERSE &nbsp; / &nbsp; ARCHIVE</div></a><button class="back" id="back" hidden><span>←</span> 아카이브로 돌아가기</button></header>
+<div class="room" aria-hidden="true"></div>
+<section class="inside" aria-label="작업실과 프로젝트"><div class="inside-copy"><div class="eyebrow">WEB PROJECTS</div><h2>프로젝트 / 웹</h2><p>웹에서 직접 구현한 아이디어와 프로젝트를 소개합니다.</p><span class="gallery-work-count" id="gallery-work-count">5개 작업</span></div>
+<section class="gallery-collection" id="gallery-collection" aria-label="갤러리 작업"></section>
+<!-- data-updated-at records the project's latest substantive update, independently of shared site styling. -->
+<template data-archive-category="projects"><div class="project-shelf"><p class="shelf-heading">PROJECTS ON THE DESK &nbsp; / &nbsp; 05</p><div class="project-grid"><a class="project-card" href="./noonting/seoulcalendar.html" data-updated-at="2026-12-21T09:02:56+09:00"><span class="project-art calendar-art" aria-hidden="true"><strong>SEOUL / 12</strong><span class="mini-days"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><small>EXHIBITION CALENDAR</small></span><span class="project-info"><small>PROJECT 01</small><strong>서울 전시 캘린더</strong><span>서울의 전시를 한눈에 살펴보는 달력</span></span></a><a class="project-card" href="./JP-quiz/index.html" data-updated-at="2026-10-08T02:20:17+09:00"><span class="project-art quiz-art" aria-hidden="true"><b>3 SEC</b></span><span class="project-info"><small>PROJECT 02</small><strong>가나 스피드 퀴즈</strong><span>히라가나와 가타카나를 빠르게 읽기</span></span></a><a class="project-card" href="./higgsfield/index.html" data-updated-at="2026-10-08T02:23:03+09:00"><span class="project-art higgsfield-art" aria-hidden="true"><small>FIELD GUIDE</small><b>/127</b><small>IMAGE · VIDEO · CAMERA</small></span><span class="project-info"><small>PROJECT 03</small><strong>힉스필드 명령어 단어장</strong><span>127개 명령어를 검색하고 모아두는 나만의 단어장</span></span></a><a class="project-card" href="./ai-service-vocabulary/index.html" data-updated-at="2026-10-14T13:56:35+09:00"><span class="project-art vocabulary-art" aria-hidden="true"><small>INTERACTIVE ATLAS</small><b>AI</b><small>BUILD · CONNECT · DEPLOY</small></span><span class="project-info"><small>PROJECT 04</small><strong>AI 서비스 만들기 단어장</strong><span>비전공자를 위한 쉬운 용어 설명과 3초 스피드퀴즈</span></span></a><a class="project-card" href="./ai-service-vocabulary/explore.html" data-updated-at="2026-10-14T13:56:35+09:00"><span class="project-art vocabulary-art" aria-hidden="true"><small>INTERACTIVE ATLAS</small><b>PLAY</b><small>UI · SERVER · AI</small></span><span class="project-info"><small>PROJECT 05</small><strong>체험형단어장</strong><span>직접 조작하며 배우는 UI와 서비스 작동 원리</span></span></a></div></div></template>
+<template data-archive-category="project5"></template>
+<template data-archive-category="brainstorm"></template>
+<template data-archive-category="project4"><div class="project4-posts"><article class="interactive-project"><p class="shelf-heading">POST 01</p><a class="storm-post-card" href="./owmoosa-storm-post.html" data-updated-at="2026-12-22T06:52:38+09:00"><span class="storm-post-art" aria-hidden="true">ϟ</span><span><small>INTERACTIVE WEATHER</small><strong>비와 천둥번개</strong><span>마우스에 반응하는 폭풍의 밤</span></span></a></article><article class="interactive-project"><p class="shelf-heading volcano-heading">POST 02</p><a class="storm-post-card volcano-post-card" href="./owmoosa-volcano-post.html" data-updated-at="2026-12-22T06:05:01+09:00"><span class="storm-post-art volcano-post-art" aria-hidden="true"></span><span><small>INTERACTIVE DISASTER</small><strong>화산 분출</strong><span>화산재와 용암 암석이 쏟아지는 순간</span></span></a></article><article class="interactive-project"><p class="shelf-heading gravity-heading">POST 03</p><a class="storm-post-card gravity-post-card" href="./owmoosa-armory.html" data-updated-at="2026-10-25T02:19:50+09:00"><span class="storm-post-art gravity-post-art" aria-hidden="true"></span><span><small>THE GLADIATORS ARMORY</small><strong>검투사의 무기고</strong><span>57자루의 마법검, 당신의 선택은</span></span></a></article></div></template>
+<template data-archive-category="images"></template>
+<template data-archive-category="project6"></template>
+</section>
+
+</main>
+<script src="./owmoosa-stars.js?v=portal-warp-2" defer></script>
+<script src="./owmoosa-portal.js?v=warp-3" defer></script>
+<script src="./owmoosa-navigation.js?v=recent-1" defer></script>
+</body>
+</html>
