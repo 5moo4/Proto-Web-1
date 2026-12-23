@@ -8,6 +8,14 @@
   const pointer = { x: -9999, y: -9999, active: false };
   const view = { x: 0, y: 0 };
   let hoverButton = null;
+  const shipImages = Array.from({ length: 3 }, (_, i) => {
+    const image = new Image();
+    image.addEventListener('load', () => {
+      if (motion.matches) restart();
+    });
+    image.src = `./owmoosa-ship-sprite-${i + 1}.webp`;
+    return image;
+  });
   function resize() {
     const bounds = frame.getBoundingClientRect();
     width = bounds.width; height = bounds.height;
@@ -61,14 +69,11 @@
       vx: (fromLeft ? 1 : -1) * (5 + Math.random() * 9),
       vy: (Math.random() - .5) * 3,
       size: (width < 700 ? 5 : 6) + Math.random() * 7,
-      type, squash: .25 + Math.random() * .3,
-      lights: 3 + Math.floor(Math.random() * 5),
-      hue: [185, 215, 38][Math.floor(Math.random() * 3)],
+      type,
       brightness: .45 + Math.random() * .4,
       angle: Math.random() * Math.PI * 2,
       spin: (Math.random() - .5) * .13,
-      phase: Math.random() * Math.PI * 2,
-      facets: Array.from({ length: 7 }, () => .65 + Math.random() * .35)
+      phase: Math.random() * Math.PI * 2
     };
   }
   function drawFloaters(time, delta) {
@@ -80,36 +85,16 @@
           floaters[i] = f = makeFloater();
         }
       }
+      const image = shipImages[f.type];
+      if (!image.complete || !image.naturalWidth || !image.naturalHeight) continue;
+      const scale = f.size * 2 / Math.max(image.naturalWidth, image.naturalHeight);
+      const shipWidth = image.naturalWidth * scale;
+      const shipHeight = image.naturalHeight * scale;
       ctx.save();
       ctx.translate(f.x, f.y + (motion.matches ? 0 : Math.sin(time * .0004 + f.phase) * 7));
       ctx.rotate(f.angle);
-      const shade = ctx.createLinearGradient(0, -f.size, 0, f.size);
-      shade.addColorStop(0, '#d1d5dc'); shade.addColorStop(.4, '#64717d'); shade.addColorStop(1, '#171d25');
       ctx.globalAlpha = f.brightness;
-      ctx.fillStyle = shade; ctx.strokeStyle = '#c5d3e688'; ctx.lineWidth = .6;
-      ctx.beginPath();
-      if (f.type === 2) {
-        ctx.moveTo(f.size, 0); ctx.lineTo(-f.size * .7, -f.size * .6);
-        ctx.lineTo(-f.size * .4, 0); ctx.lineTo(-f.size * .7, f.size * .6); ctx.closePath();
-      } else {
-        ctx.ellipse(0, 0, f.size, f.size * f.squash, 0, 0, Math.PI * 2);
-      }
-      ctx.fill(); ctx.stroke();
-      if (f.type === 0) {
-        ctx.fillStyle = '#aec5dd'; ctx.beginPath();
-        ctx.ellipse(0, -f.size * f.squash * .55, f.size * .4, f.size * .27, 0, Math.PI, Math.PI * 2); ctx.fill();
-      } else if (f.type === 1) {
-        ctx.fillStyle = '#080b10'; ctx.beginPath();
-        ctx.ellipse(0, 0, f.size * .55, f.size * f.squash * .5, 0, 0, Math.PI * 2); ctx.fill();
-      }
-      ctx.shadowColor = `hsl(${f.hue} 75% 75%)`; ctx.shadowBlur = 4;
-      ctx.fillStyle = ctx.shadowColor;
-      for (let j = 0; j < f.lights; j++) {
-        const a = j / f.lights * Math.PI * 2;
-        ctx.globalAlpha = f.brightness * (motion.matches ? .8 : .55 + .45 * Math.sin(time * .0015 + f.phase + j) ** 2);
-        ctx.beginPath();
-        ctx.arc(Math.cos(a) * f.size * .78, Math.sin(a) * f.size * (f.type === 2 ? .42 : f.squash) * .8, .7 + f.size * .025, 0, Math.PI * 2); ctx.fill();
-      }
+      ctx.drawImage(image, -shipWidth / 2, -shipHeight / 2, shipWidth, shipHeight);
       ctx.restore();
     }
   }
