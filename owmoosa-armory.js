@@ -68,7 +68,13 @@
   const announcement=document.querySelector('#announcement');
   const reduce=matchMedia('(prefers-reduced-motion: reduce)');
   const count=weapons.length;
-  const screenEffects=new Set(['frost','flame','lightning','tempest','venom','soul','shadow','gravity','magnet','resonance','tide','earth','sand','forest','bloom','rune','radiance','beast','rose','blood','crystal']);
+  const screenEffects=new Set([
+    'frost','flame','lightning','tempest','venom','soul','shadow','gravity','magnet','resonance',
+    'tide','earth','sand','forest','bloom','rune','radiance','beast','rose','blood','crystal',
+    'swarm','astral','scripture','bone','silk','revenant','arsenal','renewal','mist',
+    'rift','chronos','fallout','lunar','solar','fortune','mirror','kraken','dream','dragon',
+    'rust','avarice','logic','invisible','bubble','colossus','flight','oblivion','void','melody'
+  ]);
   const mod=n=>((n%count)+count)%count;
   const wrap=n=>mod(n+count/2)-count/2;
   let position=0,target=0,velocity=0,lastTime=0,raf=0,step=250;
