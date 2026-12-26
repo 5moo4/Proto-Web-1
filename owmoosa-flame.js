@@ -1,94 +1,364 @@
 (() => {
   'use strict';
-  const canvas=document.createElement('canvas');canvas.className='flame-screen';canvas.setAttribute('aria-hidden','true');document.body.append(canvas);
-  const ctx=canvas.getContext('2d'),reduce=matchMedia('(prefers-reduced-motion: reduce)');
-  const texture=new Image();texture.src='./assets/armory/flame-overlay.webp';
-  const surface=document.createElement('canvas'),surfaceCtx=surface.getContext('2d');
-  const mask=document.createElement('canvas'),maskCtx=mask.getContext('2d');
-  let frame=0,request=0,start=0,last=0,width=0,height=0,ratio=1,embers=[],seeds=[],arrival,grain,maskData,phase=0;
-  const clamp=x=>Math.max(0,Math.min(1,x)),smooth=x=>{x=clamp(x);return x*x*(3-2*x);};
-  function hash(x,y){const v=Math.sin(x*127.1+y*311.7+phase)*43758.5453;return v-Math.floor(v);}
-  function noise(x,y){
-    const ix=Math.floor(x),iy=Math.floor(y),u=smooth(x-ix),v=smooth(y-iy);
-    return (hash(ix,iy)*(1-u)+hash(ix+1,iy)*u)*(1-v)+(hash(ix,iy+1)*(1-u)+hash(ix+1,iy+1)*u)*v;
-  }
-  function groundTime(x){return Math.min(...seeds.map(s=>s.birth+Math.abs(x-s.x)/s.spread));}
-  function stop(){
-    request++;cancelAnimationFrame(frame);frame=0;canvas.classList.remove('is-active');
-    if(ctx){ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.clearRect(0,0,width,height);}
-  }
-  async function play(){
-    if(!ctx||!surfaceCtx||!maskCtx)return;stop();const token=request;
-    try{await texture.decode();}catch{return;}
-    if(token!==request||document.hidden)return;
-    width=innerWidth;height=innerHeight;ratio=Math.min(devicePixelRatio||1,2);
-    canvas.width=surface.width=Math.round(width*ratio);canvas.height=surface.height=Math.round(height*ratio);
-    ctx.setTransform(ratio,0,0,ratio,0,0);surfaceCtx.setTransform(ratio,0,0,ratio,0,0);
-    // The photographic flame geometry is fixed for the entire run: no growth scaling.
-    const baseHeight=Math.min(height*.94,Math.max(height*.65,width*.6));
-    surfaceCtx.save();if(Math.random()<.5){surfaceCtx.translate(width,0);surfaceCtx.scale(-1,1);}
-    surfaceCtx.drawImage(texture,0,height-baseHeight,width,baseHeight);surfaceCtx.restore();
-    phase=Math.random()*1000;
-    const origin=.12+Math.random()*.76;
-    seeds=[
-      {x:origin,birth:0,spread:.15+Math.random()*.09,rise:.18+Math.random()*.06},
-      {x:(origin+.32+Math.random()*.2)%1,birth:.55+Math.random()*.7,spread:.12+Math.random()*.1,rise:.16+Math.random()*.08},
-      {x:(origin+.64+Math.random()*.16)%1,birth:1.15+Math.random()*.9,spread:.13+Math.random()*.08,rise:.17+Math.random()*.07}
-    ];
-    mask.width=Math.min(360,Math.ceil(width/3));mask.height=Math.ceil(mask.width*height/width);
-    maskData=maskCtx.createImageData(mask.width,mask.height);arrival=new Float32Array(mask.width*mask.height);grain=new Float32Array(arrival.length);
-    for(let y=0;y<mask.height;y++)for(let x=0;x<mask.width;x++){
-      const u=x/(mask.width-1),v=1-y/(mask.height-1),i=y*mask.width+x;
-      const turbulence=noise(u*12,v*10)*.65+noise(u*39,v*34)*.25+noise(u*97,v*79)*.1;
-      // Ignition propagates laterally from seeds, then upward at locally different speeds.
-      arrival[i]=Math.min(...seeds.map(s=>s.birth+Math.abs(u-s.x)/s.spread+v/s.rise))+(turbulence-.5)*.8;
-      grain[i]=turbulence;
-      const j=i*4;maskData.data[j]=maskData.data[j+1]=maskData.data[j+2]=255;
+
+  const layer=document.createElement('div');
+  const flames=document.createElement('canvas'), sparks=document.createElement('canvas');
+  layer.className='flame-screen';
+  layer.style.mixBlendMode='screen';
+  layer.setAttribute('aria-hidden','true');
+  layer.dataset.effect='flame';
+  layer.append(flames,sparks);
+  document.body.append(layer);
+  const ctx=sparks.getContext('2d'), reduce=matchMedia('(prefers-reduced-motion: reduce)');
+  const {abs,sin,cos,exp,min,max,PI,pow}=Math;
+  const rand=(a,b)=>a+(b-a)*Math.random();
+  const clamp=x=>max(0,min(1,x));
+  const smooth=x=>{x=clamp(x);return x*x*(3-2*x);};
+  let gl,uniforms,scene,frame;
+
+  // The three channels carry independent velocity and density fields. A
+  // repeating lattice lets the plume keep rising without wrapping the flame.
+  const vertex=`
+    attribute vec2 point;
+    varying vec2 uv;
+    void main(){
+      uv=point*.5+.5;
+      gl_Position=vec4(point,0.,1.);
+    }`;
+  const fragment=`
+    precision highp float;
+    varying vec2 uv;
+    uniform sampler2D lattice;
+    uniform float time, aspect;
+    uniform vec3 blade, seed;
+    uniform vec4 ignition;
+
+    vec3 noise(vec2 p){
+      vec2 g=fract(p);
+      g=g*g*(3.-2.*g);
+      return texture2D(lattice,(floor(p)+g+.5)/256.).rgb-.5;
     }
-    embers=Array.from({length:95},()=>{
-      const x=Math.random();return {x:x*width,birth:groundTime(x)+.25+Math.random()*3,speed:45+Math.random()*100,sway:8+Math.random()*28,r:.45+Math.random()*1.2,phase:Math.random()*6.28};
-    });
-    start=performance.now();last=0;canvas.classList.add('is-active');frame=requestAnimationFrame(draw);
+    float bell(float x){return exp(-x*x);}
+    float born(float x,float start,float speed){
+      return start+abs(uv.x-x)*speed;
+    }
+    // Integrate two semi-transparent flame sheets at different depths.
+    // Large eddies transport the small ones, and hot filaments fold back
+    // into the gas as they detach from the source.
+    vec3 turbulence(vec2 p,float t){
+      vec2 v=p-vec2(0.,t);
+      vec2 current=noise(v*.61+vec2(t*.08,t*.23)).rg;
+      v+=current*vec2(.86,.57);
+      vec3 a=noise(v+vec2(-t*.12,t*.09));
+      v+=a.gb*vec2(.6,.94);
+      vec3 b=noise(v*2.24+vec2(13.,-t*.37));
+      v+=b.rg*vec2(.24,.27);
+      vec3 c=noise(v*4.57+vec2(t*.61,t*.39));
+      v+=c.gr*.106;
+      vec3 d=noise(v*9.39+vec2(0.,t*.76));
+      vec3 e=noise(v*20.43+d.gb*.78);
+      vec3 f=noise(v*45.91+e.rb*.68);
+      return a*.65+b*.32+c*.155+d*.084+e*.044+f*.023;
+    }
+    vec3 heat(float fuel,vec3 swirl,float rise,float power){
+      float field=fuel+swirl.r*1.08+swirl.g*.36;
+      field+=.027*sin(41.*swirl.b+swirl.g*19.);
+      float zone=smoothstep(-.17,.08,field);
+      float tongue=smoothstep(-.012,.028,field);
+      float crest=bell((field-.083)*21.);
+      float streak=bell((field-.26+swirl.b*.78)*27.);
+      float sheet=bell((field-.28+swirl.g*.87)*5.4);
+      float broken=clamp(.82+swirl.b*1.4+swirl.g*.8,.21,1.28);
+      float energy=.23*zone+.095*tongue+max(0.,field)*.72+
+                   (.35*crest+.36*streak)*broken+sheet*.19;
+      energy*=power*(1.07-.2*rise);
+      float heat=max(0.,energy-.16);
+      return vec3(energy*energy*2.46,heat*heat*1.56,pow(heat,3.75)*1.27);
+    }
+    void main(){
+      float t=time;
+      float x=uv.x, y=uv.y;
+      float side=min(x,1.-x);
+      float endTime=8.08+1.22*noise(vec2(x*5.,seed.y)).b;
+      float start=min(min(born(ignition.x,ignition.z,5.35),born(ignition.y,ignition.w,6.6)),
+                      born(seed.z,2.38,5.2));
+      float age=t-start;
+      float burn=1.-smoothstep(endTime,endTime+2.55,t);
+      float border=1.-smoothstep(.0,.365,side);
+      float away=smoothstep(.025,.36,abs(x-.5));
+      float veil=.12+.88*away;
+      veil*=1.-.59*(1.-smoothstep(.5,1.,aspect))*smoothstep(.07,.26,side)*smoothstep(.6,.91,1.-y);
+      float air=smoothstep(-.33,.63,age-y*2.01)*burn;
+      float wind=sin(t*1.19+seed.x)*.045+sin(t*2.13+seed.y)*.019;
+      float scale=clamp(aspect,.71,2.);
+      float swell=(.5+.5*sin(t*2.73+seed.x))*bell((x-.106)*7.)+
+                  (.5+.5*sin(t*2.26+seed.y))*bell((x-.89)*7.);
+      float reach=.13+.205*away+.43*border+.25*swell;
+      float rise=y/reach;
+      vec2 p=vec2((x-y*wind)*scale,y);
+      p+=vec2(seed.x,seed.y);
+
+      vec3 col=vec3(0.);
+      float soot=0.;
+      if(age>-.5 && rise<2.48 && burn>.001){
+        vec3 smoke=noise(p*vec2(9.,5.)-vec2(0.,t*.87));
+        float buoyancy=smoothstep(-.14,.6,age-y*2.65+smoke.r*.38);
+        float front=buoyancy*burn;
+        vec3 far=turbulence(p*vec2(11.9,5.58)+vec2(17.,6.),t*1.72);
+        vec3 near=turbulence(p*vec2(18.8,8.64),t*2.83);
+        float fuel=.35-.94*rise-(1.-front)*.89;
+        vec3 a=heat(fuel+.015+smoke.g*.54,far,rise,front*.95);
+        vec3 b=heat(fuel*.96+smoke.r*.45,near,rise,front);
+        float envelope=1.-smoothstep(.79,1.44,rise);
+        float glow=bell((fuel+far.g*.21)*3.14)*.14;
+        vec3 curls=heat(fuel-.11+far.b*.32+near.g*.31,near.bgr,rise,front);
+        col+=(b+a*(1.-min(1.,b.g)*.74)+curls*.69+vec3(.91,.13,.016)*glow*front)*envelope*veil;
+        float ember=(.58+.23*far.r)*air*exp(-rise*1.7)*veil;
+        col+=vec3(.44,.065,.003)*ember;
+        soot=clamp((.23+.31*far.b+.25*near.g)*front*envelope*away,0.,.52);
+      }
+      // Local co-ordinates of the actual card. Its tip, edges and guard
+      // ignite at different instants, leaving the metal core visible.
+      vec2 b=(uv-blade.xy)*vec2(aspect,1.)/blade.z;
+      float dist=abs(b.x), z=b.y;
+      float charge=smoothstep(.02,.41,t)*(1.-smoothstep(8.96,11.45,t));
+      if(dist<.58 && z>-.28 && z<1.5){
+        float trail=smoothstep(-.12,.22,t*.83-z);
+        float intensity=(1.+.17*sin(t*6.3)+.11*sin(t*11.5+seed.x))*charge*trail;
+        float handle=1.-.87*smoothstep(.5,.63,z);
+        float glow=exp(-dist*7.7)*bell((z-.32)*2.42);
+        float tip=exp(-length(b)*15.)*(1.+1.9*bell((t-.23)*4.));
+        float core=bell((dist-.022)*110.)*smoothstep(-.02,.044,z)*(1.-smoothstep(.54,.6,z));
+        col+=vec3(.30,.085,.006)*(glow+tip)*intensity+vec3(.71,.37,.086)*core*intensity;
+        if(dist<.21 && z>-.016 && z<.96){
+          vec3 flick=turbulence(b*vec2(31.,14.)+seed.xy,t*3.94);
+          float jet=.18-abs(dist-.041)*9.+flick.b*.22;
+          float edge=smoothstep(.012,.041,dist);
+          float alive=smoothstep(-.014,.061,z)*(1.-smoothstep(.71,.946,z));
+          col+=heat(jet, flick,dist*3.,.89)*edge*alive*intensity*handle*.65;
+        }
+      }
+      float glow=air*away*exp(-y*2.83);
+      col+=vec3(.16,.036,.004)*glow;
+      vec3 radiance=1.-exp(-col*vec3(1.55,1.26,1.37));
+      float alpha=max(soot,max(radiance.r,radiance.g));
+      gl_FragColor=vec4(radiance,alpha);
+    }`;
+  function renderer(){
+    gl=flames.getContext('webgl',{alpha:true,depth:false,antialias:false,premultipliedAlpha:true});
+    if(!gl||gl.isContextLost())return null;
+    const program=gl.createProgram();
+    for(const [type,source] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]){
+      const part=gl.createShader(type);
+      gl.shaderSource(part,source);gl.compileShader(part);gl.attachShader(program,part);gl.deleteShader(part);
+    }
+    gl.linkProgram(program);
+    if(!gl.getProgramParameter(program,gl.LINK_STATUS)){gl.deleteProgram(program);return null;}
+    gl.useProgram(program);
+    const slot=gl.getAttribLocation(program,'point');
+    gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(slot);gl.vertexAttribPointer(slot,2,gl.FLOAT,false,0,0);
+    gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    const field=new Uint8Array(256*256*4);
+    for(let i=0;i<field.length;i++)field[i]=Math.random()*256;
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,256,256,0,gl.RGBA,gl.UNSIGNED_BYTE,field);
+    return Object.fromEntries(['aspect','time','blade','seed','ignition'].map(k=>[k,gl.getUniformLocation(program,k)]));
+  }
+
+  function texture(stops){
+    const c=document.createElement('canvas'), brush=c.getContext('2d');
+    c.width=c.height=128;
+    const g=brush.createRadialGradient(64,64,0,64,64,64);
+    for(const [at,color] of stops)g.addColorStop(at,color);
+    brush.fillStyle=g;brush.fillRect(0,0,128,128);
+    return c;
+  }
+  const halo=texture([[0,'#ffdb8c'],[.11,'#ff7c26ce'],[.38,'#fa4d0a70'],[.71,'#ce270b1e'],[1,'#b5000000']]);
+  const flare=texture([[0,'#fffde4'],[.16,'#fff5ae'],[.35,'#ffac4ede'],[.61,'#ff581c75'],[1,'#fb370000']]);
+  function glow(sprite,x,y,radius,intensity,ry=radius){
+    if(intensity<.009)return;
+    ctx.globalAlpha=clamp(intensity);
+    ctx.drawImage(sprite,x-radius,y-ry,radius*2,ry*2);
+  }
+  function groundTime(x){
+    const {left,right,a,b,middle}=scene;
+    return min(a+abs(x-left)*5.35,b+abs(x-right)*6.6,2.38+abs(x-middle)*5.2);
+  }
+  function makeSpark(i){
+    const blade=i%4===0;
+    const x=blade?rand(-.045,.045):(Math.random()<.5?1:-1)*rand(.1,.53)+.5;
+    const z=rand(-1,.76), magnification=1/(1-.8*z);
+    const dark=Math.random()<.09;
+    const start=blade?rand(.03,.69):groundTime(x);
+    const birth=start+rand(0,8.9-start);
+    return {x,blade,z,birth,dark,magnification,phase:rand(0,PI*2),y:rand(.03,.62),
+      life:rand(1.2,3.9),speed:rand(.12,.34),sway:rand(.013,.067),
+      drift:rand(-.048,.048),spin:rand(3,11),size:rand(.49,1.86)*magnification};
+  }
+  function fly(t,card){
+    const {particles,w,h,short}=scene;
+    ctx.globalCompositeOperation='lighter';
+    for(const m of particles){
+      const age=t-m.birth;
+      if(age<0||age>m.life)continue;
+      const {magnification:mag,phase,spin,size,blade}=m;
+      const x0=blade?card.x+card.height*m.x:w*m.x;
+      const y0=blade?card.y-card.height*m.y:h+3;
+      const wave=age*2.22+phase;
+      const x=x0+short*mag*(m.sway*(sin(wave)-sin(phase))*.55+m.drift*age);
+      const y=y0-h*m.speed*mag*age*(.91+.052*sin(age*2.37+phase));
+      if(x< -50||x>w+50||y< -50)continue;
+      const brightness=smooth(age/.16)*smooth((m.life-age)/.91);
+      const flicker=.64+.36*cos(phase+age*spin);
+      const k=brightness*flicker;
+      const radius=size*(.87+.33*abs(cos(age*spin*.62+phase)));
+      if(m.dark){
+        ctx.globalCompositeOperation='source-over';
+        ctx.globalAlpha=brightness*.59;ctx.fillStyle='#201515';
+        ctx.beginPath();ctx.ellipse(x,y,radius*.64,radius*1.79,age*spin,0,2*PI);ctx.fill();
+        ctx.globalCompositeOperation='lighter';
+        continue;
+      }
+      const blur=mag>1.8;
+      const drift=short*mag*(1.11*m.sway*cos(wave)+m.drift);
+      const tilt=Math.atan2(drift,h*m.speed*mag);
+      const streak=h*m.speed*mag*.009+radius*1.45;
+      glow(halo,x,y,radius*(blur?10:7.5),k*.63);
+      ctx.save();ctx.translate(x,y);ctx.rotate(tilt);
+      glow(flare,0,0,radius*(blur?2.15:1.21),k*(blur?.7:1.5),streak*1.28);
+      if(!blur&&k>.15){
+        ctx.globalAlpha=clamp(k*1.21);
+        ctx.fillStyle=flicker>.66?'#ffdd82':'#ff6515';
+        ctx.beginPath();ctx.ellipse(0,0,radius*.33,streak*.47,.14*sin(wave),0,PI*2);ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+  function bladeLight(t,card){
+    const {x,y,height}=card;
+    const warm=smooth(t/.24)*smooth((11.24-t)/2.14);
+    const sweep=smooth(t/.93);
+    const pulse=warm*exp(-pow((t-.89)/.25,2));
+    const flick=warm*(.69+.13*sin(t*6.3)+.08*sin(t*11.5));
+    ctx.globalCompositeOperation='lighter';
+    const guard=y-height*.591;
+    glow(halo,x,guard,height*.64,flick*.24);
+    glow(halo,x,y,height*.62,flick*.42);
+    glow(halo,x,y-height*sweep*.591,height*.26,pulse*.54+warm*(1.-sweep)*.74);
+    glow(flare,x,guard,height*.71,pulse*.82,height*.012);
+    glow(halo,x,guard,height*.17,pulse*.45);
+    for(const side of [-1,1]){
+      const edge=x+height*side*.081;
+      glow(halo,edge,guard,height*.106,(.46+.33*sin(t*6.31+side))*flick*sweep);
+      glow(flare,edge,guard,height*.027,(.57+.35*sin(t*6.31+side))*flick*sweep);
+    }
+    if(!uniforms)glow(halo,x,y-.29*height,.122*height,flick,.51*height);
+  }
+
+  // CPU fallback advects a low-resolution temperature buffer with a cooling
+  // plume, rather than requiring a video or animated image asset.
+  function cpuField(){
+    const c=document.createElement('canvas');
+    const w=c.width=max(2,min(276,Math.round(scene.w*.43))),h=c.height=170;
+    const brush=c.getContext('2d');
+    return {c,w,h,brush,temp:new Float32Array(w*h),image:brush.createImageData(w,h),
+      ignition:Array.from({length:w},(_,i)=>groundTime(i/w))};
+  }
+  function simulate(t,paint=true){
+    const {w,h,brush,c,image,temp,ignition}=scene.cpu;
+    const age=smooth((10.41-t)/2.34);
+    for(let x=0;x<w;x++){
+      const side=abs(2*x/w-1);
+      const flicker=.89+.26*sin(x*.29+t*5.2)+.21*sin(x*.4-t*3.84);
+      temp[(h-1)*w+x]=age*smooth((t-ignition[x])/.63)*(.09+side*.99)*rand(.79,1.37)*flicker;
+    }
+    for(let y=0;y<h-1;y++)for(let x=0;x<w;x++){
+      const i=x+y*w, j=i+w;
+      const wind=Math.round((sin(y*.19+t*3.2)+cos(x*.31-t*1.34))*.81+rand(-1.1,1.1));
+      const a=(y+1)*w+max(0,min(w-1,x+wind));
+      const below=min(a+w,(h-1)*w+(a%w));
+      const v=temp[i]=max(0,temp[j]*.15+temp[a]*.65+temp[below]*.20-rand(.001,.022));
+      if(!paint)continue;
+      const k=i*4;
+      image.data[k]=255;image.data[k+1]=v*220;image.data[k+2]=v*v*94;image.data[k+3]=v*v*535;
+    }
+    if(!paint)return;
+    brush.putImageData(image,0,0);
+    ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';
+    ctx.drawImage(c,0,0,w,h-1,0,0,scene.w,scene.h);
+  }
+
+  function render(t){
+    const {img,w,h}=scene, bounds=img.getBoundingClientRect();
+    if(!bounds.height)return;
+    const card={x:bounds.left+bounds.width*.49,y:bounds.top+bounds.height*.795,height:bounds.height};
+    ctx.clearRect(0,0,w,h);
+    if(uniforms){
+      gl.uniform1f(uniforms.time,t);
+      gl.uniform3f(uniforms.blade,card.x/w,1-card.y/h,card.height/h);
+      gl.drawArrays(gl.TRIANGLES,0,3);
+    }else{
+      if(reduce.matches)for(let j=0;j<52;j++)simulate(3.3+j*.027,false);
+      simulate(t);
+    }
+    bladeLight(t,card);
+    fly(t,card);
   }
   function draw(now){
-    const t=(now-start)/1000,duration=reduce.matches?1.8:8.5;
-    if(t>=duration||document.hidden){stop();return;}
-    frame=requestAnimationFrame(draw);if(now-last<30)return;last=now;
-    ctx.clearRect(0,0,width,height);
+    if(!scene)return;
+    const t=(now-scene.start)/1000;
+    if(document.hidden||t>=(reduce.matches?2.2:12)){stop();return;}
+    frame=requestAnimationFrame(draw);
+    if(now-scene.last<(uniforms?16:31))return;
+    scene.last=now;
     if(reduce.matches){
-      ctx.globalAlpha=smooth(t/.35)*(1-smooth((t-.85)/.95))*.35;
-      ctx.drawImage(surface,0,0,width,height);ctx.globalAlpha=1;return;
+      if(!scene.still){render(4.94);scene.still=true;}
+      layer.style.opacity=String(.68*smooth(t/.56)*smooth((2.2-t)/.8));
+    }else{
+      layer.style.opacity=String(smooth(t/.1)*smooth((12-t)/1.53));
+      render(t);
     }
-    const fade=1-smooth((t-6.2)/2.3);
-    // Fixed-size strips receive only small local lateral turbulence, never vertical stretching.
-    const rows=Math.ceil(height/4);
-    for(let row=0;row<rows;row++){
-      const top=Math.round(row*height/rows*ratio)/ratio,bottom=Math.round((row+1)*height/rows*ratio)/ratio;
-      const y=top/height,drift=(Math.sin(y*19-t*2.7+phase)*1.8+Math.sin(y*43-t*4.1)*.8)*(1-y);
-      ctx.drawImage(surface,0,top*ratio,surface.width,(bottom-top)*ratio,drift,top,width,bottom-top);
-    }
-    for(let i=0;i<arrival.length;i++){
-      const age=t-arrival[i],flicker=Math.sin(t*7-grain[i]*18)*.045;
-      maskData.data[i*4+3]=Math.round(smooth((age+flicker)/.32)*fade*(.91+.07*Math.sin(t*4+grain[i]*13))*255);
-    }
-    maskCtx.putImageData(maskData,0,0);
-    ctx.globalCompositeOperation='destination-in';ctx.drawImage(mask,0,0,width,height);ctx.globalCompositeOperation='source-over';
-    // Heat and sparks exist only near regions that have already ignited.
-    for(const seed of seeds){
-      const power=smooth((t-seed.birth)/1.1)*fade*.12;
-      if(!power)continue;
-      const x=seed.x*width,r=Math.min(width*.38,height*.45),glow=ctx.createRadialGradient(x,height,0,x,height,r);
-      glow.addColorStop(0,'rgba(255,88,12,1)');glow.addColorStop(1,'rgba(200,44,0,0)');
-      ctx.globalAlpha=power;ctx.fillStyle=glow;ctx.fillRect(x-r,height-r,r*2,r);
-    }
-    ctx.globalCompositeOperation='lighter';
-    for(const e of embers){
-      const age=t-e.birth;if(age<0||age>3)continue;
-      const x=e.x+Math.sin(age*1.8+e.phase)*e.sway,y=height-age*e.speed;
-      ctx.globalAlpha=fade*Math.sin(age/3*Math.PI)*.68;ctx.fillStyle='#ffb35b';ctx.beginPath();ctx.ellipse(x,y,e.r*.55,e.r*1.5,-.25,0,Math.PI*2);ctx.fill();
-    }
-    ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;
   }
-  document.addEventListener('armory:flame',play);document.addEventListener('armory:clear-effect',stop);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});window.addEventListener('resize',stop);
+  function stop(){
+    if(!scene)return;
+    cancelAnimationFrame(frame);
+    scene=null;
+    layer.classList.remove('is-active');
+    sparks.width=sparks.height=flames.width=flames.height=1;
+  }
+  function play(){
+    stop();
+    const img=document.querySelector('.weapon-card img[data-src$="/flame.webp"]');
+    if(!ctx||document.hidden||!img)return;
+    const w=innerWidth,h=innerHeight;
+    scene={w,h,img,short:min(w,h),left:rand(.013,.18),right:rand(.81,.992),middle:rand(.34,.66),
+      a:rand(.46,1.37),b:rand(.46,1.37),last:0};
+    const ratio=min(devicePixelRatio||1,2,Math.sqrt(1620000/(w*h)));
+    sparks.width=Math.round(w*ratio);sparks.height=Math.round(h*ratio);
+    ctx.setTransform(sparks.width/w,0,0,sparks.height/h,0,0);
+    if(!uniforms)uniforms=renderer();
+    if(uniforms){
+      const scale=min(1.4,Math.sqrt(954000/(w*h)));
+      flames.width=Math.round(w*scale);flames.height=Math.round(h*scale);
+      gl.viewport(0,0,flames.width,flames.height);
+      gl.uniform1f(uniforms.aspect,w/h);
+      gl.uniform3f(uniforms.seed,rand(1,60),rand(1,60),scene.middle);
+      gl.uniform4f(uniforms.ignition,scene.left,scene.right,scene.a,scene.b);
+    }else scene.cpu=cpuField();
+    scene.particles=Array.from({length:w<650?345:670},(_,i)=>makeSpark(i)).sort((a,b)=>a.z-b.z);
+    scene.start=performance.now();
+    layer.style.opacity='0';
+    layer.classList.add('is-active');
+    frame=requestAnimationFrame(draw);
+  }
+  flames.addEventListener('webglcontextlost',e=>{e.preventDefault();stop();uniforms=null;});
+  flames.addEventListener('webglcontextrestored',()=>{uniforms=null;});
+  document.addEventListener('armory:flame',play);
+  document.addEventListener('armory:clear-effect',stop);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
+  window.addEventListener('resize',stop);
+  window.addEventListener('pagehide',stop);
+  reduce.addEventListener('change',stop);
 })();

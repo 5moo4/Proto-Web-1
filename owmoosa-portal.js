@@ -66,7 +66,11 @@
     vec4 samplePhotograph(vec2 local) {
       vec2 uv = photoCenter+local*photoRadius;
       float insideImage = step(0.0,uv.x)*step(uv.x,1.0)*step(0.0,uv.y)*step(uv.y,1.0);
-      return texture2D(blackHole,clamp(uv,0.0,1.0))*insideImage;
+      // Filter premultiplied texels so transparent pixels cannot bleed into the rim.
+      vec4 texel = texture2D(blackHole,clamp(uv,0.0,1.0))*insideImage;
+      texel.rgb = clamp(texel.rgb/max(texel.a,.04),0.0,1.0);
+      texel.a *= smoothstep(.012,.10,texel.a);
+      return texel;
     }
 
     vec4 photographicField(vec2 p) {
@@ -146,12 +150,9 @@
         photo.rgb = clamp(photo.rgb*(1.0+flowMask*(pressure*.045+pull*.10)),0.0,1.0);
       }
       // The foreground disk may be translucent, but distant stars cannot shine
-      // through the actual shadow. Preserve its premultiplied radiance over black.
+      // through the actual shadow. Only opacity changes inside the shadow.
       float shadow = 1.0-smoothstep(.985,1.005,distanceFromShadow);
-      float opacity = max(photo.a,shadow);
-      photo.rgb *= photo.a/max(opacity,.0005);
-      photo.a = opacity;
-      return photo;
+      return vec4(photo.rgb*photo.a,max(photo.a,shadow));
     }
 
     // Trace the camera ray through three curved, translucent cylindrical walls.
@@ -303,19 +304,19 @@
       float extent = 1.0-smoothstep(2.85,3.12,q);
       float compositeAlpha = alpha*extent;
       if (photoMix <= .001 && tunnel <= .001) {
-        gl_FragColor = vec4(color/max(alpha,.0005),compositeAlpha);
+        gl_FragColor = vec4(min(color,vec3(alpha))*extent,compositeAlpha);
         return;
       }
       vec3 premultiplied = color*extent;
       if (photoMix > .001) {
-        premultiplied = mix(premultiplied,photo.rgb*photo.a,photoMix);
+        premultiplied = mix(premultiplied,photo.rgb,photoMix);
         compositeAlpha = mix(compositeAlpha,photo.a,photoMix);
       }
       if (tunnel > .001) {
         premultiplied = mix(premultiplied,wormhole(p),tunnel);
         compositeAlpha = mix(compositeAlpha,1.0,tunnel);
       }
-      gl_FragColor = vec4(premultiplied/max(compositeAlpha,.0005),compositeAlpha);
+      gl_FragColor = vec4(min(premultiplied,vec3(compositeAlpha)),compositeAlpha);
     }
   `;
 
@@ -332,7 +333,7 @@
   function createRenderer() {
     let gl;
     try {
-      gl = field.getContext('webgl', { alpha: true, premultipliedAlpha: false, antialias: false, powerPreference: 'high-performance' });
+      gl = field.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, powerPreference: 'high-performance' });
       if (!gl) return null;
       const compile = (type, source) => {
         const shader = gl.createShader(type);
@@ -378,7 +379,7 @@
         gl.activeTexture(unit);
         gl.bindTexture(gl.TEXTURE_2D, targetTexture);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
         return gl.getError() === gl.NO_ERROR;
       }

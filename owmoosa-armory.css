@@ -64,15 +64,23 @@ footer{display:flex;justify-content:space-between;align-items:center;gap:12px;ma
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .armory-navigation{width:min(400px,100%);min-width:0}.collection-index{display:flex;align-items:center;justify-content:center;gap:16px;margin-bottom:5px}#weapon-counter{font-variant-numeric:tabular-nums;color:var(--gold);white-space:nowrap}#weapon-jump{max-width:235px;padding:7px 10px;color:var(--paper);background:#17140f;border:1px solid #b5985d55;font:11px system-ui;border-radius:2px}.pagination{position:relative;overflow-x:auto;scrollbar-width:thin;scrollbar-color:#665538 transparent;overscroll-behavior-x:contain}.pagination button{flex:0 0 28px}.weapon-card[hidden]{display:none}@media(max-width:650px){.armory-navigation{width:min(320px,100%)}footer{gap:8px}}
 
-.frost-screen{position:fixed;inset:0;width:100%;height:100%;z-index:100;pointer-events:none;visibility:hidden}.frost-screen.is-active{visibility:visible}
+:is(.frost-screen,.flame-screen,.lightning-screen,.tempest-screen,.venom-screen,.crystal-screen){position:fixed;inset:0;width:100%;height:100%;z-index:19;pointer-events:none;visibility:hidden}
+:is(.frost-screen,.flame-screen,.lightning-screen,.tempest-screen,.venom-screen,.crystal-screen).is-active{visibility:visible}
+:is(.frost-screen,.flame-screen,.lightning-screen,.tempest-screen,.venom-screen,.crystal-screen) canvas{position:absolute;inset:0;width:100%;height:100%}
+.crystal-screen canvas:last-child{mix-blend-mode:screen}
+body:has(:is(.frost-screen,.flame-screen,.lightning-screen,.tempest-screen,.venom-screen,.crystal-screen).is-active) :is(.masthead,.intro,footer){position:relative;z-index:21}
+body:has(:is(.frost-screen,.flame-screen,.lightning-screen,.tempest-screen,.venom-screen,.crystal-screen).is-active) :is(.masthead,.intro,footer,.details){text-shadow:0 1px 3px #050819,0 0 7px #050819}
+body:has(:is(.frost-screen,.flame-screen,.lightning-screen,.tempest-screen,.venom-screen).is-active) :is(.back,.sound,.intro,.details)::before{
+ content:"";position:absolute;pointer-events:none;z-index:-1;left:50%;top:50%;transform:translate(-50%,-50%);
+ width:min(100%,680px);height:132%;background:radial-gradient(ellipse,#05091199 0%,#05091150 48%,transparent 72%) center/min(125vw,680px) 100% no-repeat;
+ animation:armory-shade 12s both
+}
+body:has(:is(.frost-screen,.flame-screen,.lightning-screen,.tempest-screen,.venom-screen).is-active) :is(.back,.sound){position:relative;isolation:isolate;text-shadow:0 1px 4px #000}
+body:has(:is(.frost-screen,.flame-screen,.lightning-screen,.tempest-screen,.venom-screen).is-active) :is(.sound,.back)::before{width:calc(100% + 36px);height:192%;background-size:100% 100%}
+@keyframes armory-shade{0%,100%{opacity:0}9%,83%{opacity:1}}
+@media(prefers-reduced-motion:reduce){body:has(:is(.frost-screen,.flame-screen,.lightning-screen,.tempest-screen,.venom-screen).is-active) :is(.back,.sound,.intro,.details)::before{animation-duration:2.2s}}
 
-.flame-screen{position:fixed;inset:0;width:100%;height:100%;z-index:100;pointer-events:none;visibility:hidden}.flame-screen.is-active{visibility:visible}
 
-.lightning-screen{position:fixed;inset:0;width:100%;height:100%;z-index:100;pointer-events:none;visibility:hidden}.lightning-screen.is-active{visibility:visible}
-
-.tempest-screen{position:fixed;inset:0;width:100%;height:100%;z-index:100;pointer-events:none;visibility:hidden}.tempest-screen.is-active{visibility:visible}
-
-.venom-screen{position:fixed;inset:0;width:100%;height:100%;z-index:100;pointer-events:none;visibility:hidden}.venom-screen.is-active{visibility:visible}
 .spectral-screen{position:fixed;inset:0;width:100%;height:100%;z-index:100;pointer-events:none;visibility:hidden}.spectral-screen.is-active{visibility:visible}
 .gravity-screen{position:fixed;inset:0;width:100%;height:100%;z-index:100;pointer-events:none;visibility:hidden}.gravity-screen.is-active{visibility:visible}
 .magnet-screen{position:fixed;inset:0;width:100%;height:100%;z-index:100;pointer-events:none;visibility:hidden}.magnet-screen.is-active{visibility:visible}

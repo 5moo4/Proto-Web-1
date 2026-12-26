@@ -68,6 +68,7 @@
   const announcement=document.querySelector('#announcement');
   const reduce=matchMedia('(prefers-reduced-motion: reduce)');
   const count=weapons.length;
+  const screenEffects=new Set(['frost','flame','lightning','tempest','venom','soul','shadow','gravity','magnet','resonance','tide','earth','sand','forest','bloom','rune','radiance','beast','rose','blood','crystal']);
   const mod=n=>((n%count)+count)%count;
   const wrap=n=>mod(n+count/2)-count/2;
   let position=0,target=0,velocity=0,lastTime=0,raf=0,step=250;
@@ -87,7 +88,7 @@
     card.addEventListener('click',()=>{
       if(suppressClick)return;
       const delta=wrap(i-mod(Math.round(target)));
-      if(delta)go(target+delta);else {stage.focus({preventScroll:true});if(['frost','flame','lightning','tempest','venom','soul','shadow','gravity','magnet','resonance','tide','earth','sand','forest','bloom','rune','radiance','beast','rose','blood'].includes(weapon.id)){unlockAudio();triggerElement(weapon.id);}}
+      if(delta)go(target+delta);else {stage.focus({preventScroll:true});if(screenEffects.has(weapon.id)){unlockAudio();triggerElement(weapon.id);}}
     });
     const dot=document.createElement('button');dot.type='button';dot.setAttribute('aria-label',weapon.name+' 보기');
     dot.addEventListener('click',()=>go(Math.round(target)+wrap(i-mod(Math.round(target)))));
@@ -137,9 +138,8 @@
     document.dispatchEvent(new Event('armory:clear-effect'));
     if(id==='frost'){triggerFrost();return;}
     if(id==='tempest'){triggerTempest();return;}
-    if(['venom','soul','shadow','gravity','magnet','resonance','tide','earth','sand','forest','bloom','rune','radiance','beast','rose','blood'].includes(id)){document.dispatchEvent(new Event('armory:'+id));return;}
     document.dispatchEvent(new Event('armory:'+id));
-    if(!audio||muted)return;
+    if((id!=='flame'&&id!=='lightning')||!audio||muted)return;
     const now=audio.currentTime,source=audio.createBufferSource(),filter=audio.createBiquadFilter(),gain=audio.createGain();
     const thunder=id==='lightning';
     source.buffer=noise;source.loop=true;source.playbackRate.value=thunder?.24:.68;
@@ -304,7 +304,7 @@
     unlockAudio();equipped=weapons[selected].id;
     try{localStorage.setItem('armory-equipped',equipped)}catch{}
     information(selected);chime();
-    if(['frost','flame','lightning','tempest','venom','soul','shadow','gravity','magnet','resonance','tide','earth','sand','forest','bloom','rune','radiance','beast','rose','blood'].includes(equipped))triggerElement(equipped);
+    if(screenEffects.has(equipped))triggerElement(equipped);
   });
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden){finishDrag(true);cancelAnimationFrame(raf);raf=0;lastTime=0;if(audio)audio.suspend().catch(()=>{});}
@@ -313,5 +313,7 @@
   reduce.addEventListener('change',()=>{if(reduce.matches){position=target;velocity=0;paint();}animate();});
   window.addEventListener('resize',resize);
   if(new URLSearchParams(location.search).get('from')==='preview')document.querySelector('.back').href='./owmoosa-entry-reference.html#project4';
-  updateSound();information(0);resize();
+  const requestedWeapon=new URLSearchParams(location.search).get('weapon');
+  position=target=Math.max(0,weapons.findIndex(w=>w.id===requestedWeapon));
+  updateSound();information(target);resize();
 })();
