@@ -12,11 +12,18 @@ const ArmoryNature=(()=>{
   const random=(a,b)=>a+Math.random()*(b-a);
   const smooth=x=>{x=Math.min(1,Math.max(0,x));return x*x*(3-2*x);};
   const programs=new Map(),buffers=[],textures=[],framebuffers=[];
+  const compact=matchMedia('(pointer: coarse), (max-width: 650px)');
+  const slowScenes=new Set();
   let gl,triangle,lattice,attributes,scene,frame;
 
   function program(vertex,fragment){
     const key=vertex+'\n'+fragment;
-    if(programs.has(key))return programs.get(key);
+    if(programs.has(key)){
+      const cached=programs.get(key);
+      programs.delete(key);
+      programs.set(key,cached);
+      return cached;
+    }
     const handle=gl.createProgram();
     for(const [type,source] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]){
       const part=gl.createShader(type);
@@ -132,6 +139,13 @@ const ArmoryNature=(()=>{
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,null);
       gl.bindFramebuffer(gl.FRAMEBUFFER,null);
       gl.useProgram(null);
+      // Evict only between playbacks, when no render pass is using these programs.
+      const limit=compact.matches?10:24;
+      while(programs.size>limit){
+        const oldest=programs.keys().next().value;
+        gl.deleteProgram(programs.get(oldest));
+        programs.delete(oldest);
+      }
       for(const fb of framebuffers)gl.deleteFramebuffer(fb);
       for(const b of buffers)gl.deleteBuffer(b);
       for(const tex of textures)gl.deleteTexture(tex);
@@ -161,6 +175,17 @@ const ArmoryNature=(()=>{
     if(document.hidden||age>=(reduced?2.2:12)){stop();return;}
     frame=requestAnimationFrame(draw);
     if(now-scene.last<15)return;
+    // Ignore shader startup and isolated stalls. Adjust the next playback, never
+    // resize live framebuffers or lower the resolution of the sword itself.
+    if(scene.measure&&age>1&&now-scene.last<200){
+      scene.samples++;
+      scene.total+=now-scene.last;
+      if(scene.samples===36){
+        if(scene.total>36*42)slowScenes.add(scene.id);
+        else if(scene.total<36*23)slowScenes.delete(scene.id);
+        scene.measure=false;
+      }
+    }
     scene.last=now;
     screen.style.opacity=String(reduced?.72*smooth(age/.49)*smooth((2.2-age)/.69):smooth(age/.39)*smooth((12-age)/1.95));
     if(reduced&&scene.still)return;
@@ -183,7 +208,9 @@ const ArmoryNature=(()=>{
     const img=document.querySelector('.weapon-card img[data-src$="/'+id+'.webp"]');
     if(!img||!ctx||document.hidden)return;
     const w=innerWidth,h=innerHeight,dpr=devicePixelRatio||1;
-    const ratio=Math.min(dpr,2,Math.sqrt(1560000/(w*h)));
+    const measure=compact.matches&&!reduce.matches;
+    const economize=measure&&slowScenes.has(id);
+    const ratio=Math.min(dpr,economize?1.4:2,Math.sqrt((economize?920000:1560000)/(w*h)));
     front.width=Math.round(w*ratio);front.height=Math.round(h*ratio);
     ctx.setTransform(front.width/w,0,0,front.height/h,0,0);
     if(!gl){
@@ -191,13 +218,13 @@ const ArmoryNature=(()=>{
       if(gl)attributes=gl.getParameter(gl.MAX_VERTEX_ATTRIBS);
     }
     // A late texture may refresh a reduced-motion still, never a later playback.
-    const playback={w,h,img};
+    const playback={id,w,h,img,measure,samples:0,total:0};
     function invalidate(){if(scene===playback)scene.still=false;}
     const args={w,h,img,ctx,gl:null,random,smooth,program,buffer,texture,framebuffer,noise,quad,invalidate,
       cardSampler:()=>cardSampler(img,invalidate)};
     let render;
     if(gl&&!gl.isContextLost()){
-      const scale=Math.min(1.85,dpr,Math.sqrt(1240000/(w*h)));
+      const scale=Math.min(economize?1.25:1.85,dpr,Math.sqrt((economize?690000:1240000)/(w*h)));
       base.width=Math.round(w*scale);base.height=Math.round(h*scale);
       gl.viewport(0,0,base.width,base.height);
       try{render=setup({...args,gl,atmosphere});}

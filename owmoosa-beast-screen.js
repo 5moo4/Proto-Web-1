@@ -12,7 +12,7 @@ ArmoryNature('beast',({w,h,ctx,gl,random:r,smooth,program,buffer,texture,noise,q
   const wolf=new Image();
   wolf.decoding='async';
   wolf.onload=invalidate;
-  wolf.src='./assets/armory/beast-spirit-v1.png';
+  wolf.src='./assets/armory/beast-spirit-v1.webp';
   const shared=`
     precision highp float;
     uniform float t,seed,hand,roar;

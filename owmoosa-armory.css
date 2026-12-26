@@ -84,3 +84,243 @@ footer{display:flex;justify-content:space-between;align-items:center;gap:12px;ma
 .owmoosa-armory-page:has(> .nature-screen.is-active) :is(.intro-copy,.lore,.traits,.weapon-tag){color:#dbd2c4}
 @keyframes armory-shade{0%,100%{opacity:0}9%,83%{opacity:1}}
 @media(prefers-reduced-motion:reduce){.owmoosa-armory-page:has(> div[class*="-screen"]:not(.crystal-screen).is-active) :is(.back,.sound,.intro,.details)::before{animation-duration:2.2s}}
+
+/* Gallery controls */
+.weapon-actions{display:flex;align-items:stretch;justify-content:center;gap:10px}
+.weapon-actions button{min-height:44px;white-space:nowrap}
+.cinema-open{display:inline-flex;gap:8px;align-items:center;justify-content:center;padding:10px 18px;color:#e4d1ab;font-size:12px;letter-spacing:.04em;background:#16130ebf;border:1px solid #b5985d70;transition:background .25s,border-color .25s}
+.cinema-open:hover{background:#30261b;border-color:#dac08a}
+.cinema-open svg,#cinema-controls svg{display:block;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
+.effect-message:not(:empty){position:fixed;z-index:50;top:17%;left:50%;transform:translateX(-50%);width:max-content;max-width:92vw;padding:10px 20px;text-align:center;background:#100f0de6;border:1px solid #b5985d66;font:13px/1.5 system-ui}
+@media(max-width:460px){
+ .weapon-actions{gap:8px}
+ .equip{min-width:0;flex:1 1 auto;padding:11px 5px;letter-spacing:0}
+ .equip span{margin:0 6px}
+ .cinema-open{padding:10px 12px;gap:6px}
+}
+@media(max-width:360px){
+ .weapon-actions button{font-size:11px}
+ .equip span{display:none}
+ .cinema-open{padding:9px;gap:4px}
+}
+
+/* Use the actual card as the full-screen artwork so every renderer tracks the blade. */
+html.cinematic,.cinematic body{height:100%;overflow:hidden;overscroll-behavior:none;background:#040508}
+.cinematic .owmoosa-armory-page > :is(.owmoosa-home-logo,.masthead,footer,.shop,.atmosphere),
+.cinematic :is(.intro,.details,.floor-rune,.arrow,.card-shade,.card-caption,.card-number),
+.cinematic .weapon-card::after{display:none}
+.cinematic .weapon-stage{position:fixed;inset:0;z-index:1;height:100%;width:100%;max-width:none;margin:0;perspective:none;touch-action:none;cursor:default;outline:none;background:#030509;animation:armory-reveal .42s ease-out}
+.cinematic .weapon-stage::before,.cinematic .weapon-stage::after{content:"";position:absolute;inset:0;pointer-events:none}
+.cinematic .weapon-stage::before{inset:-8%;background:var(--art) center/cover no-repeat;filter:blur(26px) brightness(.53) saturate(1.12)}
+.cinematic .weapon-stage::after{background:radial-gradient(ellipse at center,transparent 28%,rgba(2,3,6,.68) 94%)}
+.cinematic .cards{z-index:2;perspective:none}
+.cinematic .weapon-card{
+ --art-limit:208vw;--portrait:min(100vh,var(--art-limit));
+ width:calc(var(--portrait)*.7466);height:var(--portrait);top:50%;margin:0;
+ transform:translate(-50%,-50%)!important;pointer-events:none!important;
+ border:none;box-shadow:none;background:none;border-radius:0;will-change:auto;
+ mask-image:linear-gradient(90deg,transparent,#000 17% 83%,transparent);
+ animation:armory-reveal .42s ease-out
+}
+@supports(height:100dvh){.cinematic .weapon-card{--portrait:min(100dvh,var(--art-limit))}}
+/* The twin side blades extend to the edges of this portrait. */
+.cinematic .weapon-card:has(img[data-src$="/replica.webp"]){--art-limit:160vw}
+@media(max-aspect-ratio:5/8){
+ .cinematic .weapon-card{mask-image:linear-gradient(transparent,#000 1.3% 95%,transparent)}
+}
+@keyframes armory-reveal{from{opacity:0}to{opacity:1}}
+#cinema-controls[hidden]{display:none}
+#cinema-controls{
+ position:fixed;inset:0;z-index:40;pointer-events:none;color:#f4ead5;
+ --gutter:clamp(16px,3vw,46px);
+ background:linear-gradient(#03030370,transparent 14%,transparent 78%,#03030373);
+ transition:opacity .36s ease-out
+}
+#cinema-controls.idle{opacity:0}
+#cinema-controls.idle :is(.cinema-bar,.cinema-close){pointer-events:none}
+.cinematic body:has(#cinema-controls.idle) .weapon-stage{cursor:none}
+.cinema-heading,.cinema-close{position:absolute;top:max(env(safe-area-inset-top),var(--gutter))}
+.cinema-heading{left:max(env(safe-area-inset-left),var(--gutter));display:flex;align-items:center;min-height:44px;text-shadow:0 2px 6px #000,0 0 15px #000}
+#cinema-number{font:500 18px/1 'Cormorant Garamond',Georgia,serif;color:#efd6a5;letter-spacing:.07em}
+#cinema-name{padding-left:15px;margin-left:15px;border-left:1px solid #ddc49080;font-size:clamp(15px,1.55vw,22px);line-height:1.1;letter-spacing:.025em}
+.cinema-bar,.cinema-close{pointer-events:auto;box-shadow:0 7px 34px #0006;backdrop-filter:blur(16px);background:rgba(12,12,13,.84);border:1px solid #ceb68b69}
+.cinema-close{right:max(env(safe-area-inset-right),var(--gutter));border-radius:50%}
+.cinema-bar{position:absolute;bottom:max(env(safe-area-inset-bottom),var(--gutter));left:50%;transform:translateX(-50%);display:flex;align-items:center;padding:4px 8px;border-radius:32px;gap:4px}
+#cinema-controls button{display:flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0;transition:background .2s,color .2s}
+.cinema-bar button{border:0;background:transparent;border-radius:24px}
+#cinema-controls button:hover,#cinema-controls button:focus-visible{background:#e7c78825;color:#ffdf9e;outline-offset:1px}
+#cinema-controls .cinema-loop{padding:0 14px;gap:7px;font:12px system-ui;white-space:nowrap}
+.cinema-loop[aria-pressed=true]{color:#f0d292;background:#d1a65c21;box-shadow:inset 0 0 0 1px #d3ad6c3b}
+.cinema-audio[aria-pressed=true] .mute,.cinema-audio[aria-pressed=false] .waves{display:none}
+@media(max-width:540px){
+ .cinema-heading{align-items:flex-start;flex-direction:column;gap:6px;max-width:37vw}
+ #cinema-number{font-size:14px}
+ #cinema-name{font-size:14px;line-height:1.4;margin:0;padding:0;border:none;word-break:keep-all}
+}
+@media(max-width:350px){.cinema-bar{gap:0;padding:3px 5px}#cinema-controls .cinema-loop{padding:0 9px}}
+@media(max-height:500px){#cinema-controls{--gutter:10px}}
+@media(prefers-reduced-motion:reduce){.cinematic .weapon-card,.cinematic .weapon-stage{animation:none}}
+
+/* Fate draw and the acquisition stage share the original sword and effect anchors. */
+.fate-open,.fate-actions button{
+ display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:10px 19px;
+ border:1px solid #dfbd82b3;color:#f6d89d;box-shadow:inset 0 0 0 3px #100e0b99;
+ background:linear-gradient(115deg,#362513,#584126 50%,#312114);font-size:12px;letter-spacing:.03em;
+ transition:border-color .25s,background .25s
+}
+.fate-open:hover,.fate-actions button:hover{background:#654927;border-color:#ffdc96}
+.fate-open svg,#fate svg{width:19px;height:19px;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;fill:none;stroke-width:1.5}
+@media(max-width:630px){
+ .weapon-actions{display:grid;grid-template-columns:1fr auto;max-width:380px;margin:auto;gap:8px}
+ .weapon-actions .equip{min-width:0;padding-inline:5px}
+ .fate-open{grid-column:1/3;grid-row:1;padding:8px}
+ .weapon-actions .cinema-open{padding-inline:12px}
+ .traits{margin-bottom:12px}
+ .lore{min-height:0}
+}
+.fate-orbit,#fate[hidden]{display:none}
+html.in-ritual,.in-ritual body{overflow:hidden;overscroll-behavior:none}
+.in-ritual .owmoosa-armory-page>:is(.owmoosa-home-logo,.masthead,footer),
+.in-ritual :is(.intro,.details,.floor-rune,.arrow){visibility:hidden}
+.in-ritual .weapon-stage,#fate{
+ --vh:1vh;
+ --slot:min(calc(var(--vh)*45),65vw,480px);
+ --prize:min(calc(var(--vh)*64),106vw,880px);
+ --axis:calc(var(--vh)*44);
+ position:fixed;inset:0;margin:0;max-width:none;width:100%;height:100%;overflow:hidden;pointer-events:none
+}
+@supports(height:100dvh){.in-ritual .weapon-stage,#fate{--vh:1dvh}}
+.in-ritual .weapon-stage{
+ z-index:2;perspective:none;isolation:isolate;
+ background:radial-gradient(ellipse at 50% 43%,#33261b60,#080708c9 65%,#030305f5)
+}
+.in-ritual .weapon-stage::before{
+ content:"";position:absolute;inset:0;opacity:0;transition:opacity .85s;
+ background:radial-gradient(ellipse at 50% var(--axis),color-mix(in srgb,var(--accent) 30%,#0d0b10) 0%,#050608cf 63%,#030406ee)
+}
+.awarded .weapon-stage::before{opacity:1}
+.in-ritual .fate-orbit{
+ display:block;width:min(132vw,calc(var(--vh)*92));height:auto;position:absolute;left:50%;top:var(--axis);
+ transform:translate(-50%,-50%);color:#e9be75;opacity:.32;transition:opacity 1s,color 1s;animation:fate-orbit-in .6s
+}
+.awarded .fate-orbit{color:var(--accent);opacity:.54}
+.in-ritual .orbit-outer{animation:fate-turn 86s linear infinite}
+.in-ritual .orbit-inner{animation:fate-turn 62s linear infinite reverse}
+@keyframes fate-turn{to{transform:rotate(1turn)}}
+@keyframes fate-orbit-in{from{opacity:0}}
+.in-ritual .cards{--card-h:var(--slot);--card-w:calc(var(--card-h)*.7466);perspective:1350px}
+.in-ritual .weapon-card{
+ top:calc(var(--axis) - var(--slot)*.5);border-color:#dbc18496;
+ pointer-events:none!important;box-shadow:0 8px 40px #000b,0 0 2px #e1bd7c;transition:none
+}
+.rolling .weapon-card,.awarded .weapon-card[aria-pressed=true] img{
+ background:
+ url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 260' stroke='%23d8b679' fill='none'%3E%3Cg opacity='.5'%3E%3Ccircle cx='90' cy='130' r='65'/%3E%3Ccircle cx='90' cy='130' r='61' stroke-dasharray='1 4' stroke-width='4'/%3E%3Cpath d='M90 15 162 130 90 245 18 130Z M90 35 154 130 90 225 26 130Z M90 51 148 165H32Z M90 209 148 95H32Z'/%3E%3C/g%3E%3Cg fill='%231f190f' stroke-width='1.5'%3E%3Cpath d='M83 90H97L95 185 90 207 85 185Z M90 100V196 M87 57H93V90H87Z M90 44 96 52 90 60 84 52Z'/%3E%3Cpath d='M49 95 57 86 83 84 90 75 97 84 123 86 131 95 120 92 98 92 90 105 82 92 60 92Z'/%3E%3Cpath d='M90 82 95 89 90 97 85 89Z' fill='%23e4c78a'/%3E%3C/g%3E%3C/svg%3E") center/87% auto no-repeat,
+ radial-gradient(ellipse,#3a3023,#0d0c0a 78%)
+}
+.rolling .weapon-card img:not([src]){visibility:hidden}
+.rolling .cards{animation:armory-reveal .24s}
+.awarded .weapon-card:not([aria-pressed=true]){
+ opacity:0!important;filter:brightness(.05);transition:opacity .5s ease-in,filter .45s
+}
+.awarded .weapon-card[aria-pressed=true]{
+ --card-h:var(--prize);--card-w:calc(var(--prize)*.7466);
+ top:calc(var(--axis) - var(--prize)*.5);
+ border:none;background:none;box-shadow:none;border-radius:0;
+ mask-image:linear-gradient(90deg,transparent,#000 17% 83%,transparent);
+ animation:fate-lift .89s cubic-bezier(.2,.77,.2,1) both
+}
+.awarded .weapon-card[aria-pressed=true] img{mask-image:linear-gradient(transparent,#000 1.1% 90%,transparent)}
+.awarded .weapon-card[aria-pressed=true]::after,.awarded :is(.card-caption,.card-number){display:none}
+.awarded .weapon-card[aria-pressed=true]::before{
+ content:"";position:absolute;z-index:1;inset:0;mix-blend-mode:screen;
+ background:linear-gradient(110deg,transparent 36%,color-mix(in srgb,var(--accent) 42%,transparent) 48%,#fff9 50%,transparent 58%);
+ animation:fate-glint 1.1s .14s both
+}
+@keyframes fate-glint{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+@keyframes fate-lift{
+ 0%{transform:translate3d(var(--from-x,0px),var(--from-y,0px),0) scale(var(--from-scale,.69));filter:brightness(.85)}
+ 64%{filter:brightness(1.22)}
+ 100%{transform:scale(1);filter:brightness(1)}
+}
+#fate{z-index:34;color:#fff0d6;text-align:center;pointer-events:auto;isolation:isolate;touch-action:manipulation}
+.fate-light{position:absolute;inset:0;pointer-events:none;width:100%;height:100%;z-index:-1}
+.fate-top{
+ position:absolute;z-index:1;display:flex;justify-content:space-between;left:max(env(safe-area-inset-left),2.6vw);
+ right:max(env(safe-area-inset-right),2.6vw);top:max(env(safe-area-inset-top),calc(var(--vh)*2));pointer-events:none
+}
+.fate-top button,.fate-skip{
+ pointer-events:auto;display:flex;align-items:center;justify-content:center;gap:9px;
+ color:#f6dfb8;background:#100e0bc9;border:1px solid #e3c18966;font-size:12px;min-height:44px;min-width:44px;padding:0 16px
+}
+.fate-top .fate-audio{padding:0;border-radius:50%}
+.fate-audio[aria-pressed=true] .mute,.fate-audio[aria-pressed=false] .waves{display:none}
+.fate-top button:hover,.fate-skip:hover{border-color:#f8da9d;background:#392d1d}
+.fate-banner,.fate-draw,.fate-result{position:absolute;left:0;right:0;pointer-events:none}
+.fate-banner{
+ top:calc(var(--vh)*13);transform:translateY(-50%);display:flex;justify-content:center;align-items:center;gap:16px;
+ color:#f3d79e;font-size:clamp(16px,2.1vw,26px);font-weight:500;letter-spacing:.13em;text-shadow:0 1px 6px #000,0 0 14px #201507
+}
+.fate-banner::before,.fate-banner::after{
+ content:"";width:clamp(30px,8vw,135px);height:9px;
+ background:linear-gradient(90deg,transparent,#e4c78e) left center/calc(100% - 9px) 1px no-repeat,radial-gradient(circle,#ffe5b2 0 2px,transparent 3px) right center/8px 8px no-repeat
+}
+.fate-banner::after{transform:rotate(180deg)}
+.awarded .fate-banner{
+ top:calc(var(--vh)*6.5);font-size:clamp(13px,1.3vw,19px);
+ background:radial-gradient(ellipse,#000a,transparent 67%) center/500px 100% no-repeat;min-height:48px;
+ animation:armory-reveal .6s both
+}
+.fate-draw{inset:0}
+.fate-marker{position:absolute;top:calc(var(--axis) - var(--slot)*.5 - 2px);left:50%;transform:translate(-50%,-100%);width:24px;height:20px;clip-path:polygon(0 0,50% 30%,100% 0,50% 100%);background:linear-gradient(90deg,#94673b,#fff1c3 50%,#c89857 52%,#583713)}
+.fate-track{position:absolute;top:calc(var(--axis) + var(--slot)*.5 + 28px);left:50%;width:min(310px,65vw);transform:translateX(-50%);height:1px;background:#debe793b}
+.fate-track span{display:block;height:1px;transform-origin:left;background:#ffe0a1;box-shadow:0 0 8px #f6ba47;transform:scaleX(0)}
+.fate-skip{position:absolute;left:50%;transform:translateX(-50%);bottom:max(calc(var(--vh)*9),env(safe-area-inset-bottom));padding:0 24px}
+#fate .fate-skip svg{width:14px}
+.rolling .fate-result,.awarded .fate-draw,.rolling .fate-light{display:none}
+.fate-result{
+ bottom:max(calc(var(--vh)*3),env(safe-area-inset-bottom));color:#fff5e0;text-shadow:0 2px 7px #000,0 0 12px #000
+}
+.fate-result::before{
+ content:"";position:absolute;z-index:-1;inset:-38% 0 -80%;pointer-events:none;
+ background:radial-gradient(ellipse at center,#030407ee 14%,#0304079e 46%,transparent 72%) center/min(900px,135vw) 100% no-repeat
+}
+#fate-element{font:12px/1.4 system-ui;color:var(--accent);letter-spacing:.24em;animation:fate-inscription .6s .48s both}
+#fate-name{font-size:clamp(26px,min(6.8vw,calc(var(--vh)*4.8)),52px);font-weight:500;line-height:1.28;letter-spacing:.03em;margin:6px 12px calc(var(--vh)*2);outline:none;animation:fate-inscription .85s .64s both}
+.fate-actions{display:flex;justify-content:center;gap:10px;animation:fate-actions-in .55s .78s both}
+@keyframes fate-actions-in{from{visibility:hidden;opacity:0}to{visibility:visible;opacity:1}}
+.fate-actions button{pointer-events:auto;min-width:125px}
+.fate-actions .fate-again{background:#0f0d0be8;color:#eddabc;border-color:#ad9769}
+.fate-actions .fate-again:hover{background:#342b1f}
+@keyframes fate-inscription{from{opacity:0;transform:translateY(14px);filter:blur(7px)}to{opacity:1;transform:translateY(0);filter:none}}
+@media(max-width:650px){
+ .fate-top .fate-back{padding:0 12px}
+ .awarded .fate-banner{gap:6px;font-size:13px;letter-spacing:.07em}
+ .awarded .fate-banner::before,.awarded .fate-banner::after{width:18px}
+}
+@media(max-width:440px){
+ .fate-top .fate-back{font-size:0;gap:0}
+ .fate-top{top:max(env(safe-area-inset-top),calc(var(--vh)*6.5 - 22px))}
+}
+@media(max-height:720px){
+ .in-ritual .weapon-stage,#fate{--axis:calc(var(--vh)*42);--prize:calc(var(--vh)*56)}
+ #fate-name{margin:3px 10px 10px;font-size:clamp(22px,4.7vh,31px)}
+ .fate-result{bottom:max(calc(var(--vh)*2),env(safe-area-inset-bottom))}
+}
+@media(max-height:520px) and (orientation:landscape){
+ .in-ritual .weapon-stage,#fate{--axis:calc(var(--vh)*47);--prize:calc(var(--vh)*80);--slot:calc(var(--vh)*47)}
+ .awarded .weapon-card[aria-pressed=true],.awarded .fate-orbit{left:30%}
+ .awarded .fate-banner,.fate-result{left:52%;right:2%}
+ .fate-result::before{inset:-45% -26% -90%;background-size:100% 100%}
+ .awarded .fate-banner{top:calc(var(--vh)*28)}
+ .fate-result{bottom:calc(var(--vh)*17)}
+ .fate-actions button{min-width:0;padding:8px 13px}
+ .fate-top{top:6px}
+ .fate-top .fate-back{font-size:0;gap:0}
+ .fate-skip{bottom:6px}
+ .fate-track{top:calc(var(--axis) + var(--slot)*.5 + 10px)}
+}
+@media(prefers-reduced-motion:reduce){
+ .in-ritual .weapon-stage *,.in-ritual #fate *,.awarded .weapon-card[aria-pressed=true]::before{animation:none!important}
+ .in-ritual .weapon-card:not([aria-pressed=true]),.awarded .weapon-card[aria-pressed=true]::before{display:none}
+}

@@ -200,7 +200,7 @@ ArmoryNature('rose',({w,h,ctx,gl,program,buffer,texture,quad,noise,random,smooth
     // switch must never touch the next sword's shared context.
     const image=new Image();
     image.onload=invalidate;
-    if(location.protocol!=='file:')image.src='./assets/armory/rose-petal-v1.png';
+    if(location.protocol!=='file:')image.src='./assets/armory/rose-petal-v1.webp';
     let ready=false;
     return (t,blade,items)=>{
       if(!ready&&image.naturalWidth&&image.complete){

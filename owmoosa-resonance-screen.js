@@ -139,7 +139,8 @@
     const ready=el=>location.protocol!=='file:'&&el.naturalWidth>0&&new URL(el.src,document.baseURI).origin===location.origin;
     g.setTransform(atlas.width/w,0,0,atlas.height/h,0,0);
     g.clearRect(0,0,w,h);
-    if(ready(shop)){
+    const cinema=document.documentElement.classList.contains('cinematic');
+    if(!cinema&&ready(shop)){
       const s=max(w/shop.naturalWidth,h/shop.naturalHeight);
       const sw=shop.naturalWidth*s,sh=shop.naturalHeight*s;
       g.drawImage(shop,(w-sw)/2,(h-sh)/2,sw,sh);
@@ -155,6 +156,8 @@
       if(r.right<0||r.left>w)continue;
       g.globalAlpha=Number(parent.style.opacity);
       g.drawImage(img,r.left,r.top,r.width,r.height);
+      // The gallery captions and shop are absent from the cinematic reflection.
+      if(cinema)continue;
       g.fillStyle='#080a0f';g.globalAlpha*=Number(parent.querySelector('.card-shade').style.opacity);
       g.fillRect(r.left,r.top,r.width,r.height);
       g.globalAlpha=1;

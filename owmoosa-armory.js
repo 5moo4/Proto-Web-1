@@ -68,6 +68,29 @@
   const announcement=document.querySelector('#announcement');
   const reduce=matchMedia('(prefers-reduced-motion: reduce)');
   const count=weapons.length;
+  const cinemaOpen=document.querySelector('.cinema-open');
+  const controls=document.querySelector('#cinema-controls');
+  const repeatButton=controls.querySelector('.cinema-loop');
+  const cinemaAudio=controls.querySelector('.cinema-audio');
+  const fate=document.querySelector('#fate');
+  const drawButton=document.querySelector('.fate-open');
+  const fateAudio=fate.querySelector('.fate-audio');
+  const fateBack=fate.querySelector('.fate-back');
+  const fateSkip=fate.querySelector('.fate-skip');
+  const fateName=fate.querySelector('#fate-name');
+  const fateHeading=fate.querySelector('#fate-heading');
+  const fateStatus=fate.querySelector('#fate-status');
+  const fateProgress=fate.querySelector('.fate-track span');
+  const fateLight=fate.querySelector('.fate-light');
+  const root=document.documentElement;
+  const gallery=document.querySelectorAll('body > main,body > footer,body > header,body > .owmoosa-home-logo');
+  let ceremony=null;
+  const message=document.querySelector('.effect-message');
+  const scripts=new Map();
+  const tapWindow=320;
+  let cinema=false,loop=!reduce.matches,ownsFullscreen=false,returnFocus,scrollTop=0;
+  let idleTimer,restartTimer,presentTimer,loadTimer,playback=0,observer,tap;
+  let visibleRange=2.49;
   const mod=n=>((n%count)+count)%count;
   const wrap=n=>mod(n+count/2)-count/2;
   let position=0,target=0,velocity=0,lastTime=0,raf=0,step=250;
@@ -76,21 +99,30 @@
   try{muted=localStorage.getItem('armory-muted')==='true';equipped=localStorage.getItem('armory-equipped')}catch{}
   const cards=weapons.map((weapon,i)=>{
     const card=document.createElement('button');
+    card.hidden=true;card.tabIndex=-1;
     card.type='button';card.className='weapon-card';card.style.setProperty('--tone',weapon.color);
     card.setAttribute('aria-label',weapon.name+' · '+weapon.element);
     const img=document.createElement('img');
-    img.dataset.src='./assets/armory/'+weapon.id+'.webp';img.alt=weapon.element+' 마법에 둘러싸인 장검';img.draggable=false;img.decoding='sync';
+    img.dataset.src='./assets/armory/'+weapon.id+'.webp';img.alt=weapon.element+' 마법에 둘러싸인 장검';img.draggable=false;img.decoding='async';
+    img.addEventListener('error',()=>{
+      if(img.getAttribute('src')?.includes('/cards/'))img.src=img.dataset.src;
+    });
     const shade=document.createElement('span');shade.className='card-shade';shade.setAttribute('aria-hidden','true');
     const caption=document.createElement('span');caption.className='card-caption';caption.innerHTML='<b>'+weapon.element+'</b><span>'+weapon.name+'</span>';
     const number=document.createElement('span');number.className='card-number';number.textContent=weapon.roman;
     card.append(img,shade,caption,number);container.append(card);
-    card.addEventListener('click',()=>{
-      if(suppressClick)return;
+    card.addEventListener('click',e=>{
+      if(suppressClick||cinema||ceremony)return;
       const delta=wrap(i-mod(Math.round(target)));
-      if(delta)return go(target+delta);
+      if(delta){tap=null;go(target+delta);return;}
+      // Some touch browsers still emit a MouseEvent for click.
+      const doubleTap=e.detail>0&&tap&&tap.index===i&&e.timeStamp-tap.time<tapWindow
+        &&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)<32;
+      tap=e.detail>0?{index:i,time:e.timeStamp,x:e.clientX,y:e.clientY}:null;
+      if(e.detail===2||doubleTap){enterCinema(card);return;}
       stage.focus({preventScroll:true});
       unlockAudio();
-      triggerElement(weapon.id);
+      playSelected(e.detail>0);
     });
     const dot=document.createElement('button');dot.type='button';dot.setAttribute('aria-label',weapon.name+' 보기');
     dot.addEventListener('click',()=>go(Math.round(target)+wrap(i-mod(Math.round(target)))));
@@ -100,8 +132,93 @@
   const jump=document.querySelector('#weapon-jump');
   weapons.forEach((w,i)=>{const option=new Option(String(i+1).padStart(2,'0')+' · '+w.name,i);jump.add(option);});
   jump.addEventListener('change',()=>go(Math.round(target)+wrap(Number(jump.value)-mod(Math.round(target)))));
-  function preload(center){cards.forEach(({img},i)=>{if(Math.abs(wrap(i-center))<=4&&!img.getAttribute('src'))img.src=img.dataset.src;});}
+  function loadImage(i,full=false){
+    const img=cards[i].img;
+    const url=full?img.dataset.src:'./assets/armory/cards/'+weapons[i].id+'.webp';
+    img.fetchPriority=i===selected||i===ceremony?.winner?'high':'low';
+    const current=img.getAttribute('src');
+    if((current!==url&&current!==img.dataset.src)||(img.complete&&!img.naturalWidth))img.src=url;
+    return img;
+  }
+  async function decodeImage(img,token){
+    const preview=img.getAttribute('src')!==img.dataset.src;
+    try{await img.decode();}
+    catch(error){
+      if(!preview||token!==playback)throw error;
+      if(img.getAttribute('src')!==img.dataset.src)img.src=img.dataset.src;
+      await img.decode();
+    }
+  }
+  // The shared renderer runs first. Cache one registration per sword.
+  function loadEffect(id){
+    if(scripts.has(id))return scripts.get(id);
+    const standalone=['frost','flame','lightning','tempest','venom','soul'].includes(id);
+    const name=id==='soul'?'spectral':id+(standalone?'':'-screen');
+    const script=document.createElement('script');
+    const ready=new Promise((resolve,reject)=>{
+      script.onload=resolve;
+      script.onerror=()=>{
+        scripts.delete(id);
+        script.remove();
+        reject(new Error('Effect unavailable: '+id));
+      };
+    });
+    scripts.set(id,ready);
+    script.src='./owmoosa-'+name+'.js?v=33';
+    document.head.append(script);
+    return ready;
+  }
+  function stopEffect(){
+    playback++;
+    clearTimeout(restartTimer);
+    clearTimeout(presentTimer);
+    clearTimeout(loadTimer);
+    observer?.disconnect();
+    message.textContent='';
+    document.dispatchEvent(new Event('armory:clear-effect'));
+  }
+  async function playSelected(waitForSecondTap=false){
+    stopEffect();
+    if(document.hidden)return;
+    const token=playback,id=weapons[selected].id;
+    const img=loadImage(selected,cinema||!!ceremony);
+    const soundReady=loadSound(id);
+    if(cinema)stage.style.setProperty('--art','url("'+img.dataset.src+'")');
+    loadTimer=setTimeout(()=>{message.textContent='효과를 불러오는 중…';},450);
+    try{
+      // Load while the gesture resolves. A double tap starts only the full-screen effect.
+      const gesture=waitForSecondTap?new Promise(resolve=>setTimeout(resolve,tapWindow)):null;
+      await Promise.all([loadEffect(id),decodeImage(img,token),gesture]);
+    }catch{
+      if(token===playback){
+        clearTimeout(loadTimer);
+        message.textContent='불러오지 못했습니다. 다시 재생해 주세요.';
+        loadTimer=setTimeout(()=>{message.textContent='';},3200);
+      }
+      return;
+    }
+    if(token!==playback||document.hidden)return;
+    clearTimeout(loadTimer);
+    message.textContent='';
+    document.dispatchEvent(new Event('armory:'+id));
+    const layer=document.querySelector('body > div[class*="-screen"].is-active');
+    if(!layer)return;
+    soundtrack={id,start:performance.now()};
+    syncSound(soundReady);
+    // All three modes follow the real layer lifetime, including early stops.
+    observer=new MutationObserver(()=>{
+      if(token!==playback||layer.classList.contains('is-active'))return;
+      observer.disconnect();
+      endSound();
+      if(cinema&&loop&&!document.hidden)restartTimer=setTimeout(playSelected,280);
+    });
+    observer.observe(layer,{attributes:true,attributeFilter:['class']});
+  }
   function updateSound(){
+    cinemaAudio.setAttribute('aria-pressed',String(!muted));
+    cinemaAudio.title=muted?'효과음 켜기':'효과음 끄기';
+    fateAudio.setAttribute('aria-pressed',String(!muted));
+    fateAudio.title=cinemaAudio.title;
     soundButton.innerHTML=muted?'소리 꺼짐 <span aria-hidden="true">♪</span>':'소리 켜짐 <span aria-hidden="true">♫</span>';
     soundButton.setAttribute('aria-pressed',String(!muted));
     soundButton.setAttribute('aria-label',muted?'효과음 켜기':'효과음 끄기');
@@ -117,7 +234,7 @@
         const data=noise.getChannelData(0);
         for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;
       }
-      if(audio.state==='suspended')audio.resume().catch(()=>{});
+      if(audio.state==='suspended'||audio.state==='interrupted')audio.resume().catch(()=>{});
     }catch{audio=null;}
   }
   function whoosh(direction){
@@ -131,52 +248,102 @@
     const gain=audio.createGain();gain.gain.setValueAtTime(.0001,now);gain.gain.exponentialRampToValueAtTime(.12,now+.055);gain.gain.exponentialRampToValueAtTime(.0001,now+.28);
     const pan=audio.createStereoPanner();pan.pan.setValueAtTime(-direction*.3,now);pan.pan.linearRampToValueAtTime(direction*.3,now+.25);
     source.connect(filter).connect(gain).connect(pan).connect(audio.destination);
-    source.start(now);source.stop(now+.30);
+    source.start(now);source.stop(now+.30);trackUI(source);
     source.onended=()=>{source.disconnect();filter.disconnect();gain.disconnect();pan.disconnect();};
   }
-  let flameSound=null;
-  document.addEventListener('armory:clear-effect',()=>{if(flameSound){try{flameSound.stop();}catch{}flameSound=null;}});
-  function triggerElement(id){
-    document.dispatchEvent(new Event('armory:clear-effect'));
-    if(id==='frost'){triggerFrost();return;}
-    if(id==='tempest'){triggerTempest();return;}
-    document.dispatchEvent(new Event('armory:'+id));
-    if((id!=='flame'&&id!=='lightning')||!audio||muted)return;
-    const now=audio.currentTime,source=audio.createBufferSource(),filter=audio.createBiquadFilter(),gain=audio.createGain();
-    const thunder=id==='lightning';
-    source.buffer=noise;source.loop=true;source.playbackRate.value=thunder?.24:.68;
-    filter.type='lowpass';filter.frequency.setValueAtTime(thunder?120:650,now);filter.frequency.linearRampToValueAtTime(thunder?430:1900,now+(thunder?2.5:1));filter.frequency.linearRampToValueAtTime(thunder?65:350,now+(thunder?6:7.8));
-    gain.gain.setValueAtTime(.0001,now);gain.gain.exponentialRampToValueAtTime(thunder?.2:.13,now+(thunder?2:2.4));gain.gain.exponentialRampToValueAtTime(.0001,now+(thunder?6.4:8.2));
-    source.connect(filter).connect(gain).connect(audio.destination);flameSound=source;source.start(now);source.stop(now+(thunder?6.5:8.3));
-    source.onended=()=>{source.disconnect();filter.disconnect();gain.disconnect();if(flameSound===source)flameSound=null;};
-  }
-  function triggerTempest(){
-    document.dispatchEvent(new Event('armory:tempest'));
-    if(!audio||muted)return;
-    const now=audio.currentTime,source=audio.createBufferSource(),filter=audio.createBiquadFilter(),gain=audio.createGain();
-    const buffer=audio.createBuffer(1,audio.sampleRate*3,audio.sampleRate),data=buffer.getChannelData(0);
-    let low=0;for(let i=0;i<data.length;i++){low=low*.96+(Math.random()*2-1)*.04;data[i]=low*3;}
-    source.buffer=buffer;source.loop=true;filter.type='lowpass';filter.Q.value=.6;
-    filter.frequency.setValueAtTime(220,now);gain.gain.setValueAtTime(.0001,now);
-    for(let i=1;i<=6;i++){filter.frequency.linearRampToValueAtTime(350+Math.random()*950,now+i);gain.gain.linearRampToValueAtTime(.11+Math.random()*.13,now+i);}
-    gain.gain.exponentialRampToValueAtTime(.0001,now+8.7);
-    source.connect(filter).connect(gain).connect(audio.destination);flameSound=source;source.start(now);source.stop(now+8.8);
-    source.onended=()=>{source.disconnect();filter.disconnect();gain.disconnect();if(flameSound===source)flameSound=null;};
-  }
-  function triggerFrost(){
-    document.dispatchEvent(new Event('armory:frost'));
-    if(!audio||muted)return;
-    const now=audio.currentTime;
-    for(let i=0;i<11;i++){
-      const at=now+i*.065,source=audio.createBufferSource(),filter=audio.createBiquadFilter(),gain=audio.createGain();
-      source.buffer=noise;source.playbackRate.value=1.2+Math.random()*.8;
-      filter.type='highpass';filter.frequency.value=2200;
-      gain.gain.setValueAtTime(.0001,at);gain.gain.exponentialRampToValueAtTime(.035*(1-i/15),at+.003);
-      gain.gain.exponentialRampToValueAtTime(.0001,at+.065);
-      source.connect(filter).connect(gain).connect(audio.destination);source.start(at);source.stop(at+.08);
-      source.onended=()=>{source.disconnect();filter.disconnect();gain.disconnect();};
+  // Decode only the chosen sword. Keep at most three recent 12-second stereo
+  // buffers, including in-flight loads, even during a long cinema session.
+  const clips=new Map();
+  const uiSounds=new Set();
+  let soundtrack=null;
+  function loadSound(id){
+    if(muted||!audio)return;
+    if(clips.has(id)){
+      const cached=clips.get(id);
+      clips.delete(id);clips.set(id,cached);
+      return cached.ready;
     }
+    if(clips.size>=3){
+      const oldest=clips.keys().next().value;
+      clips.get(oldest).controller.abort();
+      clips.delete(oldest);
+    }
+    const controller=new AbortController();
+    const clip={controller};
+    clips.set(id,clip);
+    clip.ready=fetch('./assets/armory/sfx/'+id+'.mp3?v=35',{signal:controller.signal})
+      .then(response=>{
+        if(!response.ok)throw new Error('HTTP '+response.status);
+        return response.arrayBuffer();
+      })
+      .then(data=>audio.decodeAudioData(data))
+      .catch(error=>{
+        if(clips.get(id)===clip)clips.delete(id);
+        if(!controller.signal.aborted)console.warn('Armory sound unavailable',id,error);
+        return null;
+      });
+    return clip.ready;
   }
+  function trackUI(source){
+    uiSounds.add(source);
+    source.addEventListener('ended',()=>uiSounds.delete(source),{once:true});
+  }
+  function silenceUI(){
+    for(const source of uiSounds)source.stop();
+    uiSounds.clear();
+  }
+  function fadeSound(){
+    const playing=soundtrack?.playing;
+    if(!playing)return;
+    soundtrack.playing=null;
+    const now=audio.currentTime,level=playing.gain.gain;
+    if(level.cancelAndHoldAtTime)level.cancelAndHoldAtTime(now);
+    else{
+      const current=level.value;
+      level.cancelScheduledValues(now);
+      level.setValueAtTime(current,now);
+    }
+    level.setTargetAtTime(0,now,.006);
+    playing.source.stop(now+.035);
+  }
+  function endSound(){
+    fadeSound();
+    soundtrack=null;
+  }
+  // Pick a representative passage for the short reduced-motion stills.
+  const highlights={
+    frost:2.03,lightning:1.3,gravity:1.36,magnet:4.87,beast:2.61,crystal:.46,
+    rift:2.88,chronos:4.6,solar:5.27,mirror:6.93,dragon:2.37,colossus:2.22,
+    void:1.09,magma:1.37,beam:3.42
+  };
+  async function syncSound(ready){
+    const scene=soundtrack;
+    if(!scene||muted||!audio||scene.playing||document.hidden)return;
+    const buffer=await (ready||loadSound(scene.id));
+    if(!buffer||scene!==soundtrack||muted||scene.playing||document.hidden)return;
+    // The picture never waits for a download. Join at the elapsed time on
+    // slow connections or if the user unmutes midway through the scene.
+    const elapsed=Math.max(0,(performance.now()-scene.start)/1000);
+    const length=reduce.matches?2.2:12;
+    const offset=elapsed+(reduce.matches?(highlights[scene.id]||0):0);
+    const remaining=Math.min(buffer.duration-offset,length-elapsed);
+    if(remaining<.08)return;
+    const source=audio.createBufferSource(),gain=audio.createGain();
+    const now=audio.currentTime,end=now+remaining;
+    source.buffer=buffer;
+    gain.gain.setValueAtTime(0,now);
+    gain.gain.linearRampToValueAtTime(.85,now+.025);
+    gain.gain.setValueAtTime(.85,end-Math.min(remaining*.45,reduce.matches?.53:.12));
+    gain.gain.linearRampToValueAtTime(0,end);
+    source.connect(gain).connect(audio.destination);
+    scene.playing={source,gain};
+    source.onended=()=>{
+      if(scene.playing?.source===source)scene.playing=null;
+      source.disconnect();gain.disconnect();
+    };
+    source.start(now,offset,remaining);
+  }
+  document.addEventListener('armory:clear-effect',endSound);
   function chime(){
     if(!audio||muted||audio.state!=='running')return;
     const now=audio.currentTime;
@@ -184,18 +351,21 @@
       const osc=audio.createOscillator(),gain=audio.createGain();
       osc.type='sine';osc.frequency.value=hz;
       gain.gain.setValueAtTime(.0001,now);gain.gain.exponentialRampToValueAtTime(.018/(i+1),now+.012);gain.gain.exponentialRampToValueAtTime(.0001,now+.3+i*.04);
-      osc.connect(gain).connect(audio.destination);osc.start(now);osc.stop(now+.45);
+      osc.connect(gain).connect(audio.destination);osc.start(now);osc.stop(now+.45);trackUI(osc);
       osc.onended=()=>{osc.disconnect();gain.disconnect();};
     });
   }
   function information(index){
     const previousSelection=selected;
     selected=mod(index);const w=weapons[selected];
-    if(selected!==previousSelection)document.dispatchEvent(new Event('armory:clear-effect'));
-    preload(selected);jump.value=String(selected);
+    if(selected!==previousSelection)stopEffect();
+    if(!cinema)loadImage(selected,!!ceremony);
+    jump.value=String(selected);
     document.querySelector('#weapon-counter').textContent=String(selected+1).padStart(2,'0')+' / '+count;
-    const marker=cards[selected].dot;
-    pagination.scrollTo({left:marker.offsetLeft-pagination.clientWidth/2+marker.offsetWidth/2,behavior:reduce.matches?'instant':'smooth'});
+    if(!cinema&&!ceremony){
+      const marker=cards[selected].dot;
+      pagination.scrollTo({left:marker.offsetLeft-pagination.clientWidth/2+marker.offsetWidth/2,behavior:reduce.matches?'instant':'smooth'});
+    }
     document.documentElement.style.setProperty('--accent',w.color);
     document.querySelector('#element').textContent=w.element;
     document.querySelector('#weapon-name').textContent=w.name;
@@ -203,18 +373,48 @@
     document.querySelector('#trait-one').textContent=w.traits[0];
     document.querySelector('#trait-two').textContent=w.traits[1];
     status.textContent=equipped===w.id?w.name+' · 선택한 무기':'';
-    equip.innerHTML=equipped===w.id?'◇ 이 검을 선택했습니다 ◇':'<span aria-hidden="true">◇</span> 이 검을 선택하기 <span aria-hidden="true">◇</span>';
-    cards.forEach(({card,dot},i)=>{
-      dot.setAttribute('aria-current',String(i===selected));
-      card.setAttribute('aria-pressed',String(i===selected));
-    });
+    equip.innerHTML=equipped===w.id?'◇ 획득 연출 다시 보기 ◇':'<span aria-hidden="true">◇</span> 이 검을 선택하기 <span aria-hidden="true">◇</span>';
+    for(const i of [previousSelection,selected]){
+      cards[i].dot.setAttribute('aria-current',String(i===selected));
+      cards[i].card.setAttribute('aria-pressed',String(i===selected));
+    }
+    releaseOffstageImages();
   }
+  // Keep a short trail for reversing direction without retaining the whole reel.
+  function releaseOffstageImages(){
+    for(const [i,{img}] of cards.entries()){
+      if(img.hasAttribute('src')&&!onStage.has(i)&&Math.abs(wrap(i-selected))>3)img.removeAttribute('src');
+    }
+  }
+  const onStage=new Set();
   function paint(){
-    cards.forEach(({card,shade},i)=>{
-      const distance=wrap(i-position),a=Math.abs(distance);
-      const visible=a<2.49;card.hidden=!visible;card.tabIndex=visible?0:-1;
-      if(!visible)return;
-      if(!cards[i].img.getAttribute('src'))cards[i].img.src=cards[i].img.dataset.src;
+    const order=ceremony?.order;
+    const cursor=order?ceremony.cursor:position;
+    const center=Math.round(cursor);
+    const solo=cinema||(ceremony&&!order);
+    const visible=new Map();
+    for(let offset=-2;offset<=2;offset++){
+      const slot=center+offset,distance=slot-cursor;
+      if(solo?offset!==0:Math.abs(distance)>=visibleRange)continue;
+      const i=order?order[slot+2]:mod(slot);
+      visible.set(i,distance);
+    }
+    for(const i of onStage){
+      if(!visible.has(i)){
+        cards[i].card.hidden=true;
+        cards[i].card.tabIndex=-1;
+        onStage.delete(i);
+      }
+    }
+    for(const [i,distance] of visible){
+      const a=Math.abs(distance);
+      const {card,shade}=cards[i];
+      if(!onStage.has(i)){
+        onStage.add(i);
+        card.hidden=false;
+        if(!cinema)loadImage(i);
+      }
+      card.tabIndex=cinema||ceremony?-1:0;
       const scale=Math.max(.65,1-.20*Math.min(a,1)-.075*Math.max(0,a-1));
       const x=distance*step;
       const y=Math.min(a,2)*16;
@@ -225,7 +425,7 @@
       card.style.zIndex=String(10-Math.round(a*3));
       card.style.pointerEvents=a>2.3?'none':'auto';
       shade.style.opacity=Math.min(.67,a*.34).toFixed(3);
-    });
+    }
   }
   function tick(now){
     raf=0;const dt=lastTime?Math.min((now-lastTime)/1000,.04):1/60;lastTime=now;
@@ -244,23 +444,145 @@
   }
   function animate(){if(!raf){lastTime=0;raf=requestAnimationFrame(tick);}}
   function go(next){
+    if(ceremony||cinema)return;
     const rounded=Math.round(next);if(rounded===target&&!drag)return;
     whoosh(Math.sign(rounded-position)||1);
     target=rounded;settlePending=true;
-    information(target);animate();
+    // A jump should never fetch the intervening swords.
+    if(Math.abs(target-position)>2){
+      position=target-Math.sign(target-position)*.28;
+      velocity=0;
+    }
+    information(target);paint();animate();
   }
   function resize(){
+    if(ceremony&&!ceremony.order){
+      if(!document.hidden)scheduleAwardEffect(160);
+      return;
+    }
+    if(cinema){
+      if(!document.hidden)present(170);
+      return;
+    }
     if(drag)finishDrag(true);
-    const visibleCard=cards.find(({card})=>!card.hidden);
-    const cardWidth=(visibleCard||cards[0]).card.offsetWidth;
+    const card=cards[onStage.values().next().value??selected].card;
+    card.hidden=false;
+    const cardWidth=card.offsetWidth;
     if(!cardWidth)return;
-    step=innerWidth<650?cardWidth*.78:Math.min(cardWidth*.93,innerWidth*.205);
+    step=ceremony?cardWidth*.94:innerWidth<650?cardWidth*.78:Math.min(cardWidth*.93,innerWidth*.205);
+    visibleRange=Math.min(2.49,Math.max(1.49,(stage.clientWidth*.5+cardWidth*.42)/step));
     paint();
   }
+  function revealControls(){
+    if(!cinema)return;
+    clearTimeout(idleTimer);
+    controls.classList.remove('idle');
+    idleTimer=setTimeout(()=>{
+      if(!controls.querySelector(':focus-visible'))controls.classList.add('idle');
+    },2550);
+  }
+  function setLoop(value){
+    loop=value;
+    repeatButton.setAttribute('aria-pressed',String(loop));
+    repeatButton.title=loop?'반복 끄기':'반복 켜기';
+    repeatButton.querySelector('span').textContent=loop?'반복 켜짐':'반복 꺼짐';
+  }
+  function present(delay=0){
+    stopEffect();
+    const {name,roman}=weapons[selected];
+    controls.querySelector('#cinema-number').textContent=roman;
+    controls.querySelector('#cinema-name').textContent=name;
+    announcement.textContent=name+' 감상 모드';
+    // Defer the full artwork and effect together when scrubbing through swords.
+    const img=cards[selected].img;
+    if(!img.hasAttribute('src'))loadImage(selected);
+    stage.style.setProperty('--art','url("'+img.getAttribute('src')+'")');
+    revealControls();
+    if(!document.hidden)presentTimer=setTimeout(playSelected,delay);
+  }
+  function enterCinema(source){
+    if(cinema||ceremony)return;
+    unlockAudio();
+    returnFocus=source;
+    scrollTop=scrollY;
+    tap=null;
+    cinema=true;
+    cancelAnimationFrame(raf);
+    raf=lastTime=velocity=0;
+    position=target=Math.round(target);
+    settlePending=false;
+    document.documentElement.classList.add('cinematic');
+    controls.hidden=false;
+    stage.focus({preventScroll:true});
+    paint();
+    present(150);
+    if(document.fullscreenEnabled&&root.requestFullscreen&&!document.fullscreenElement){
+      root.requestFullscreen().then(()=>{
+        if(cinema)ownsFullscreen=true;
+        else if(document.fullscreenElement===root)document.exitFullscreen().catch(()=>{});
+      }).catch(()=>{}); // The fixed viewport also works in embedded browsers.
+    }
+  }
+  function exitCinema(){
+    if(!cinema)return;
+    cinema=false;
+    stopEffect();
+    clearTimeout(idleTimer);
+    controls.hidden=true;
+    stage.style.removeProperty('--art');
+    document.documentElement.classList.remove('cinematic');
+    if(ownsFullscreen&&document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+    ownsFullscreen=false;
+    resize();
+    information(selected);
+    window.scrollTo(0,scrollTop);
+    (returnFocus===cinemaOpen?cinemaOpen:cards[selected].card).focus({preventScroll:true});
+    announcement.textContent=weapons[selected].name;
+  }
+  function stepCinema(delta){
+    target+=delta;
+    position=target;
+    information(target);
+    paint();
+    present(115);
+  }
+  cinemaOpen.addEventListener('click',()=>enterCinema(cinemaOpen));
+  controls.querySelector('.cinema-close').addEventListener('click',exitCinema);
+  controls.querySelector('.cinema-prev').addEventListener('click',()=>stepCinema(-1));
+  controls.querySelector('.cinema-next').addEventListener('click',()=>stepCinema(1));
+  controls.querySelector('.cinema-replay').addEventListener('click',()=>{unlockAudio();playSelected();});
+  repeatButton.addEventListener('click',()=>{
+    setLoop(!loop);
+    if(!loop)clearTimeout(restartTimer);
+    else if(!document.querySelector('body > div[class*="-screen"].is-active'))playSelected();
+  });
+  setLoop(loop);
+  controls.addEventListener('focusin',revealControls);
+  controls.addEventListener('click',revealControls);
+  document.addEventListener('pointermove',e=>{if(cinema&&e.pointerType==='mouse')revealControls();});
+  document.addEventListener('fullscreenchange',()=>{
+    if(!cinema)return;
+    if(document.fullscreenElement===document.documentElement)ownsFullscreen=true;
+    else if(ownsFullscreen)exitCinema();
+  });
+  let swipe;
+  stage.addEventListener('pointerdown',e=>{
+    if(!cinema||!e.isPrimary||e.button!==0)return;
+    swipe={x:e.clientX,y:e.clientY,id:e.pointerId};
+    stage.setPointerCapture(e.pointerId);
+  });
+  stage.addEventListener('pointerup',e=>{
+    if(!cinema||swipe?.id!==e.pointerId)return;
+    const dx=e.clientX-swipe.x,dy=e.clientY-swipe.y;
+    swipe=null;
+    if(Math.abs(dx)>44&&Math.abs(dx)>Math.abs(dy)*1.35)stepCinema(dx<0?1:-1);
+    else revealControls();
+  });
+  stage.addEventListener('pointercancel',()=>{swipe=null;});
   document.querySelector('.previous').addEventListener('click',()=>go(Math.round(target)-1));
   document.querySelector('.next').addEventListener('click',()=>go(Math.round(target)+1));
   stage.addEventListener('pointerdown',e=>{
-    if(!e.isPrimary||drag||e.button!==0||e.target.closest('.arrow'))return;
+    if(cinema||ceremony||!e.isPrimary||drag||e.button!==0||e.target.closest('.arrow'))return;
     unlockAudio();
     drag={id:e.pointerId,x:e.clientX,y:e.clientY,start:position,lastX:e.clientX,time:e.timeStamp,v:0,moved:false};
     velocity=0;settlePending=false;stage.classList.add('is-dragging');
@@ -270,7 +592,7 @@
     const dx=e.clientX-drag.x;
     if(!drag.moved&&Math.abs(dx)>6){
       if(Math.abs(e.clientY-drag.y)>Math.abs(dx)){finishDrag(true);return;}
-      drag.moved=true;stage.setPointerCapture(e.pointerId);whoosh(-Math.sign(dx));
+      drag.moved=true;tap=null;stopEffect();stage.setPointerCapture(e.pointerId);whoosh(-Math.sign(dx));
     }
     if(!drag.moved)return;
     const dt=Math.max(1,e.timeStamp-drag.time)/1000;
@@ -295,24 +617,278 @@
   window.addEventListener('pointerup',e=>{if(drag&&e.pointerId===drag.id)finishDrag();});
   window.addEventListener('keydown',e=>{
     if(e.altKey||e.metaKey||e.ctrlKey||e.target.matches('input,textarea,select'))return;
+    if(e.repeat&&['Escape',' ','Enter'].includes(e.key)){e.preventDefault();return;}
+    if(ceremony){
+      if(e.key==='Escape'){e.preventDefault();endCeremony();}
+      else if(e.key==='Tab')cycleFateFocus(e);
+      else if((e.key==='Enter'||e.key===' ')&&ceremony.order&&!e.target.closest('button')){
+        e.preventDefault();revealSword();
+      }
+      return;
+    }
+    if(cinema){
+      revealControls();
+      if(e.key==='Escape'){e.preventDefault();exitCinema();}
+      else if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();stepCinema(e.key==='ArrowRight'?1:-1);}
+      else if((e.key===' '||e.key==='Enter')&&!e.target.closest('button')){e.preventDefault();playSelected();}
+      return;
+    }
     if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();go(Math.round(target)+(e.key==='ArrowRight'?1:-1));}
     if(e.key==='Escape')document.querySelector('.back').click();
   });
-  soundButton.addEventListener('click',()=>{
-    muted=!muted;updateSound();try{localStorage.setItem('armory-muted',String(muted))}catch{}
-    if(!muted){unlockAudio();}else if(audio)audio.suspend().catch(()=>{});
-  });
-  equip.addEventListener('click',()=>{
-    unlockAudio();equipped=weapons[selected].id;
+  function toggleSound(){
+    muted=!muted;updateSound();try{localStorage.setItem('armory-muted',muted)}catch{}
+    if(muted){fadeSound();silenceUI();}
+    else{unlockAudio();syncSound();}
+  }
+  soundButton.addEventListener('click',toggleSound);
+  cinemaAudio.addEventListener('click',toggleSound);
+  // The outcome is independent of the passing cards, the frame rate and Skip.
+  function drawOrder(winner){
+    const pool=weapons.map((_,i)=>i).filter(i=>i!==winner&&i!==selected);
+    const passes=12+Math.floor(Math.random()*5);
+    for(let i=0;i<passes+3;i++){
+      const j=i+Math.floor(Math.random()*(pool.length-i));
+      [pool[i],pool[j]]=[pool[j],pool[i]];
+    }
+    return [...pool.slice(0,2),selected,...pool.slice(2,passes+1),winner,...pool.slice(passes+1,passes+3)];
+  }
+  function drawFrame(now){
+    const run=ceremony;
+    if(!run?.order||document.hidden)return;
+    const dt=run.last?Math.max(0,now-run.last):0;
+    run.last=now;
+    // Let the first cards resolve as the seal appears, with a bounded wait on slow links.
+    if(!run.ready){
+      run.warmup+=dt;
+      run.ready=run.warmup>=850||run.order.slice(3,6).every(i=>cards[i].img.complete);
+      if(!run.ready){
+        run.frame=requestAnimationFrame(drawFrame);
+        return;
+      }
+    }
+    run.elapsed+=dt;
+    const progress=Math.min(1,run.elapsed/run.duration);
+    const end=run.order.length-5;
+    const previous=Math.round(run.cursor);
+    run.cursor=end*(1-Math.pow(1-progress,2.28));
+    const slot=Math.round(run.cursor);
+    if(slot!==previous&&slot<end)whoosh(1);
+    // Stay a few previews ahead of the reel. Only the winner needs its original.
+    for(let j=slot+3;j<=slot+9&&j<run.order.length;j++){
+      const i=run.order[j];
+      if(!cards[i].img.hasAttribute('src'))loadImage(i);
+    }
+    paint();
+    fateProgress.style.transform='scaleX('+progress+')';
+    if(progress>=1)revealSword();
+    else run.frame=requestAnimationFrame(drawFrame);
+  }
+  function beginCeremony(random){
+    if(cinema||ceremony?.order)return;
+    unlockAudio();
+    if(drag)finishDrag(true);
+    cancelAnimationFrame(raf);
+    raf=lastTime=velocity=0;
+    settlePending=false;
+    tap=null;
+    stopEffect();
+    const first=!ceremony;
+    const source=ceremony?.source||(random?drawButton:equip);
+    if(ceremony)clearCeremonyTimers();
+    position=target=selected;
+    if(first)paint();
+    const winner=random?Math.floor(Math.random()*count):selected;
+    const run=ceremony={
+      source,winner,random,order:random&&!reduce.matches?drawOrder(winner):null,
+      cursor:0,elapsed:0,warmup:0,last:0,duration:3300+Math.random()*650,
+      origin:cards[selected].card.getBoundingClientRect(),
+      scroll:first?scrollY:ceremony.scroll
+    };
+    if(first){
+      gallery.forEach(el=>el.inert=true);
+      root.classList.add('in-ritual');
+      fate.hidden=false;
+    }
+    root.classList.remove('awarded');
+    root.classList.add('rolling');
+    fateHeading.textContent='운명의 검을 찾는 중';
+    fateStatus.textContent=run.order?'운명의 검을 뽑고 있습니다.':'';
+    fateProgress.style.transform='scaleX(0)';
+    // Start fetching the single winning effect while the reel is running.
+    loadImage(winner,true);
+    loadEffect(weapons[winner].id).catch(()=>{}); // playSelected handles retries.
+    loadSound(weapons[winner].id);
+    if(!run.order){
+      revealSword();
+      return;
+    }
+    for(const i of run.order.slice(3,10))loadImage(i);
+    resize();
+    fateSkip.focus({preventScroll:true});
+    run.frame=requestAnimationFrame(drawFrame);
+  }
+  function clearCeremonyTimers(){
+    cancelAnimationFrame(ceremony.frame);
+    cancelAnimationFrame(ceremony.lightFrame);
+    clearTimeout(ceremony.effectTimer);
+    clearTimeout(ceremony.sidesTimer);
+    fateLight.width=fateLight.height=1;
+  }
+  function revealSword(){
+    const run=ceremony;
+    if(!run||run.revealed)return;
+    run.revealed=true;
+    cancelAnimationFrame(run.frame);
+    const {winner,random}=run;
+    const w=weapons[winner],card=cards[winner].card;
+    // Align the actual winning card even when the user skips mid-spin.
+    if(run.order){
+      run.cursor=run.order.length-5;
+      paint();
+      run.origin=card.getBoundingClientRect();
+    }else if(random){
+      position=target=winner;
+      paint();
+    }
+    run.order=null;
+    position=target=winner;
+    equipped=w.id;
     try{localStorage.setItem('armory-equipped',equipped)}catch{}
-    information(selected);chime();
-    triggerElement(equipped);
+    information(winner);
+    fateHeading.textContent=random?'운명의 검 획득':'마법검 획득';
+    fate.querySelector('#fate-element').textContent=w.roman+'  ·  '+w.element;
+    fateName.textContent=w.name;
+    fateStatus.textContent=w.name+' 획득. '+w.element+' 속성';
+    root.classList.replace('rolling','awarded');
+    // Start at the previous card's actual position, including in landscape.
+    const {left,top,width,height}=run.origin;
+    card.style.setProperty('--from-x',(left+width/2-card.offsetLeft-card.offsetWidth/2)+'px');
+    card.style.setProperty('--from-y',(top+height/2-card.offsetTop-card.offsetHeight/2)+'px');
+    card.style.setProperty('--from-scale',String(height/card.offsetHeight));
+    fateName.focus({preventScroll:true});
+    run.sidesTimer=setTimeout(()=>{paint();releaseOffstageImages();},reduce.matches?0:510);
+    chime();
+    if(!reduce.matches)ignite(run);
+    scheduleAwardEffect(reduce.matches?0:560);
+  }
+  function scheduleAwardEffect(delay){
+    clearTimeout(ceremony.effectTimer);
+    ceremony.effectTimer=setTimeout(playSelected,delay);
+  }
+  function ignite(run){
+    const ctx=fateLight.getContext('2d');
+    if(!ctx)return;
+    const width=innerWidth,height=innerHeight;
+    const ratio=Math.min(1.5,devicePixelRatio||1,Math.sqrt(1340000/(width*height)));
+    fateLight.width=Math.round(width*ratio);fateLight.height=Math.round(height*ratio);
+    ctx.setTransform(ratio,0,0,ratio,0,0);
+    ctx.globalCompositeOperation='lighter';
+    const img=cards[run.winner].img,tone=weapons[run.winner].color;
+    const particles=Array.from({length:width<650?80:145},()=>{
+      const a=Math.random()*Math.PI*2;
+      const speed=.12+Math.random()**2*.93;
+      return {vx:Math.cos(a)*speed,vy:Math.sin(a)*speed*.8,
+        z:.45+Math.random()*.82,birth:.4+Math.random()**2*.56,life:.55+Math.random()*1.48};
+    });
+    const start=performance.now();
+    function frame(now){
+      const t=(now-start)/1000;
+      if(document.hidden||t>3.1||reduce.matches){
+        fateLight.width=fateLight.height=1;
+        return;
+      }
+      const r=img.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height*.23;
+      const size=Math.min(width*.74,r.height);
+      ctx.clearRect(0,0,width,height);
+      const pulse=Math.exp(-(((t-.56)*6)**2));
+      if(pulse>.003){
+        ctx.save();
+        ctx.translate(x,y);
+        const radius=size*.56;
+        const light=ctx.createRadialGradient(0,0,0,0,0,radius);
+        light.addColorStop(0,'#fffdeb');light.addColorStop(.05,tone);
+        light.addColorStop(.31,tone+'46');light.addColorStop(1,tone+'00');
+        ctx.fillStyle=light;ctx.globalAlpha=pulse*.85;
+        ctx.fillRect(-radius,-radius,radius*2,radius*2);
+        ctx.scale(2.4,.032);ctx.fillRect(-radius,-radius,radius*2,radius*2);
+        ctx.restore();
+      }
+      ctx.lineCap='round';
+      for(const p of particles){
+        const age=t-p.birth;
+        if(age<=0||age>p.life)continue;
+        const d=size*(1-Math.exp(-age*2.2))*p.z;
+        const px=x+d*p.vx,py=y+d*p.vy+size*.14*age*age;
+        const tail=size*.045*p.z*Math.exp(-age*3);
+        ctx.globalAlpha=Math.min(1,age*22)*Math.pow(1-age/p.life,1.3);
+        ctx.strokeStyle=p.z>.98?'#ffe9bc':tone;
+        ctx.lineWidth=p.z*1.6;
+        ctx.beginPath();ctx.moveTo(px,py);ctx.lineTo(px-tail*p.vx,py-tail*p.vy-age*2);ctx.stroke();
+      }
+      ctx.globalAlpha=1;
+      run.lightFrame=requestAnimationFrame(frame);
+    }
+    run.lightFrame=requestAnimationFrame(frame);
+  }
+  function endCeremony(){
+    if(!ceremony)return;
+    const {source,scroll}=ceremony;
+    clearCeremonyTimers();
+    stopEffect();
+    ceremony=null;
+    root.classList.remove('in-ritual','rolling','awarded');
+    fate.hidden=true;
+    gallery.forEach(el=>el.inert=false);
+    position=target=selected;
+    resize();
+    information(selected);
+    window.scrollTo(0,scroll);
+    source.focus({preventScroll:true});
+  }
+  function cycleFateFocus(e){
+    const list=[...fate.querySelectorAll('button')].filter(button=>button.offsetWidth&&getComputedStyle(button).visibility==='visible');
+    const current=list.indexOf(document.activeElement);
+    const next=current===-1?(e.shiftKey?list.length-1:0):(current+(e.shiftKey?-1:1)+list.length)%list.length;
+    e.preventDefault();
+    list[next].focus({preventScroll:true});
+  }
+  drawButton.addEventListener('click',()=>beginCeremony(true));
+  equip.addEventListener('click',()=>beginCeremony(false));
+  fateSkip.addEventListener('click',revealSword);
+  fateBack.addEventListener('click',endCeremony);
+  fateAudio.addEventListener('click',toggleSound);
+  fate.querySelector('.fate-again').addEventListener('click',()=>beginCeremony(true));
+  fate.querySelector('.fate-watch').addEventListener('click',()=>{
+    endCeremony();
+    enterCinema(cinemaOpen);
   });
   document.addEventListener('visibilitychange',()=>{
-    if(document.hidden){finishDrag(true);cancelAnimationFrame(raf);raf=0;lastTime=0;if(audio)audio.suspend().catch(()=>{});}
-    else {if(settlePending)animate();}
+    if(document.hidden){
+      finishDrag(true);
+      stopEffect();
+      cancelAnimationFrame(raf);raf=0;lastTime=0;
+      if(ceremony){clearCeremonyTimers();ceremony.last=0;if(!ceremony.order)paint();}
+      silenceUI();
+      if(audio)audio.suspend().catch(()=>{});
+    }else if(ceremony){
+      unlockAudio();
+      if(ceremony.order)ceremony.frame=requestAnimationFrame(drawFrame);
+      else scheduleAwardEffect(120);
+    }else if(cinema){unlockAudio();present(120);}
+    else if(settlePending||position!==target)animate();
   });
-  reduce.addEventListener('change',()=>{if(reduce.matches){position=target;velocity=0;paint();}animate();});
+  window.addEventListener('pagehide',()=>{if(ceremony)endCeremony();else stopEffect();});
+  reduce.addEventListener('change',()=>{
+    if(ceremony){
+      if(ceremony.order)revealSword();
+      else scheduleAwardEffect(120);
+      return;
+    }
+    if(cinema){setLoop(!reduce.matches);present(120);return;}
+    if(reduce.matches){position=target;velocity=0;paint();}
+    animate();
+  });
   window.addEventListener('resize',resize);
   if(new URLSearchParams(location.search).get('from')==='preview')document.querySelector('.back').href='./owmoosa-entry-reference.html#project4';
   const requestedWeapon=new URLSearchParams(location.search).get('weapon');
