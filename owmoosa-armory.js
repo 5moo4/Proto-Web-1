@@ -68,13 +68,6 @@
   const announcement=document.querySelector('#announcement');
   const reduce=matchMedia('(prefers-reduced-motion: reduce)');
   const count=weapons.length;
-  const screenEffects=new Set([
-    'frost','flame','lightning','tempest','venom','soul','shadow','gravity','magnet','resonance',
-    'tide','earth','sand','forest','bloom','rune','radiance','beast','rose','blood','crystal',
-    'swarm','astral','scripture','bone','silk','revenant','arsenal','renewal','mist',
-    'rift','chronos','fallout','lunar','solar','fortune','mirror','kraken','dream','dragon',
-    'rust','avarice','logic','invisible','bubble','colossus','flight','oblivion','void','melody'
-  ]);
   const mod=n=>((n%count)+count)%count;
   const wrap=n=>mod(n+count/2)-count/2;
   let position=0,target=0,velocity=0,lastTime=0,raf=0,step=250;
@@ -94,7 +87,10 @@
     card.addEventListener('click',()=>{
       if(suppressClick)return;
       const delta=wrap(i-mod(Math.round(target)));
-      if(delta)go(target+delta);else {stage.focus({preventScroll:true});if(screenEffects.has(weapon.id)){unlockAudio();triggerElement(weapon.id);}}
+      if(delta)return go(target+delta);
+      stage.focus({preventScroll:true});
+      unlockAudio();
+      triggerElement(weapon.id);
     });
     const dot=document.createElement('button');dot.type='button';dot.setAttribute('aria-label',weapon.name+' 보기');
     dot.addEventListener('click',()=>go(Math.round(target)+wrap(i-mod(Math.round(target)))));
@@ -310,7 +306,7 @@
     unlockAudio();equipped=weapons[selected].id;
     try{localStorage.setItem('armory-equipped',equipped)}catch{}
     information(selected);chime();
-    if(screenEffects.has(equipped))triggerElement(equipped);
+    triggerElement(equipped);
   });
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden){finishDrag(true);cancelAnimationFrame(raf);raf=0;lastTime=0;if(audio)audio.suspend().catch(()=>{});}

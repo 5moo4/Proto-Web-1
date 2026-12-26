@@ -1,4 +1,4 @@
-// XI–XX and XXII–L share a drawing surface and WebGL context. Only the selected
+// XI–XX and XXII–LVII share a drawing surface and WebGL context. Only the selected
 // scene builds geometry. Its buffers and textures live for one playback.
 const ArmoryNature=(()=>{
   'use strict';
@@ -156,7 +156,8 @@ const ArmoryNature=(()=>{
   }
   function draw(now){
     if(!scene)return;
-    const reduced=reduce.matches,age=(now-scene.start)/1000;
+    // A frame can be timestamped just before the click that requested it.
+    const reduced=reduce.matches,age=Math.max(0,now-scene.start)/1000;
     if(document.hidden||age>=(reduced?2.2:12)){stop();return;}
     frame=requestAnimationFrame(draw);
     if(now-scene.last<15)return;
