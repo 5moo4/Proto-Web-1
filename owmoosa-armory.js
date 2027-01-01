@@ -149,6 +149,8 @@
       await img.decode();
     }
   }
+  // Keep the version in the URL specific to each independently loaded effect.
+  const effectVersions={frost:36,flame:37,lightning:37,tempest:37,venom:37};
   // The shared renderer runs first. Cache one registration per sword.
   function loadEffect(id){
     if(scripts.has(id))return scripts.get(id);
@@ -164,7 +166,7 @@
       };
     });
     scripts.set(id,ready);
-    script.src='./owmoosa-'+name+'.js?v='+(id==='frost'?36:33);
+    script.src='./owmoosa-'+name+'.js?v='+(effectVersions[id]??33);
     document.head.append(script);
     return ready;
   }
