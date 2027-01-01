@@ -164,7 +164,7 @@
       };
     });
     scripts.set(id,ready);
-    script.src='./owmoosa-'+name+'.js?v=33';
+    script.src='./owmoosa-'+name+'.js?v='+(id==='frost'?36:33);
     document.head.append(script);
     return ready;
   }
@@ -200,10 +200,12 @@
     if(token!==playback||document.hidden)return;
     clearTimeout(loadTimer);
     message.textContent='';
-    document.dispatchEvent(new Event('armory:'+id));
+    // An effect can supply its own clock and spatial cues when it starts.
+    const cue={};
+    document.dispatchEvent(new CustomEvent('armory:'+id,{detail:cue}));
     const layer=document.querySelector('body > div[class*="-screen"].is-active');
     if(!layer)return;
-    soundtrack={id,start:performance.now()};
+    soundtrack={id,start:cue.start??performance.now(),pan:cue.pan};
     syncSound(soundReady);
     // All three modes follow the real layer lifetime, including early stops.
     observer=new MutationObserver(()=>{
@@ -335,11 +337,29 @@
     gain.gain.linearRampToValueAtTime(.85,now+.025);
     gain.gain.setValueAtTime(.85,end-Math.min(remaining*.45,reduce.matches?.53:.12));
     gain.gain.linearRampToValueAtTime(0,end);
-    source.connect(gain).connect(audio.destination);
+    let panner;
+    if(scene.pan&&audio.createStereoPanner&&!reduce.matches){
+      panner=audio.createStereoPanner();
+      // On a late start, interpolate into the same sweep as the animation.
+      let lastTime=0,lastPan=0,started=false;
+      for(const [time,value] of scene.pan){
+        if(time>elapsed){
+          if(!started){
+            const u=(elapsed-lastTime)/(time-lastTime);
+            panner.pan.setValueAtTime(lastPan+(value-lastPan)*u,now);
+            started=true;
+          }
+          panner.pan.linearRampToValueAtTime(value,now+time-elapsed);
+        }
+        lastTime=time;lastPan=value;
+      }
+      source.connect(panner);
+    }
+    (panner||source).connect(gain).connect(audio.destination);
     scene.playing={source,gain};
     source.onended=()=>{
       if(scene.playing?.source===source)scene.playing=null;
-      source.disconnect();gain.disconnect();
+      source.disconnect();panner?.disconnect();gain.disconnect();
     };
     source.start(now,offset,remaining);
   }
