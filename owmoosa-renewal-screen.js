@@ -1,68 +1,13 @@
 // XXIX · 새싹의 성소. Each piece of broken marble returns to its own
 // socket. The narrowest fissures close last, under a crown of new growth.
 'use strict';
-ArmoryNature('renewal',({w,h,ctx,gl,program,buffer,noise,quad,random:r,smooth})=>{
-  const {sin,cos,PI,min,max,abs,hypot}=Math,S=min(w,h),tau=2*PI,narrow=w<650;
-  const seed=r(1,73),stones=[],sprouts=[];
-  // Clip the slab into complementary cells, retaining the top, bevel and
-  // fracture walls of each piece. Adjacent edges coincide once healed.
-  const step=max(1,S*(narrow?.206:.156),max(w,h)/32),sites=[];
-  for(let y=-step;y<h+step;y+=step){
-    for(let x=-step;x<w+step;x+=step){
-      sites.push([x+step*r(.04,.95),y+step*r(.03,.97)]);
-    }
-  }
-  function clip(points,x,y,nx,ny){
-    const out=[];
-    for(let i=0;i<points.length;i++){
-      const a=points[i],b=points[(i+1)%points.length];
-      const u=(a[0]-x)*nx+(a[1]-y)*ny,v=(b[0]-x)*nx+(b[1]-y)*ny;
-      if(u<0)out.push(a);
-      if((u<0)!==(v<0))out.push([a[0]+(b[0]-a[0])*u/(u-v),a[1]+(b[1]-a[1])*u/(u-v)]);
-    }
-    return out;
-  }
-  for(const [x,y] of sites){
-    const edge=abs(x/w-.5)*2;
-    if(edge<.41||y/h<1.045-.382*min(1,edge)**3.2-.074*sin(x/step+seed))continue;
-    let poly=[[x-step*2,y-step*2],[x+step*2,y-step*2],[x+step*2,y+step*2],[x-step*2,y+step*2]];
-    for(const [px,py] of sites){
-      const dx=px-x,dy=py-y;
-      if((!dx&&!dy)||abs(dx)>step*3||abs(dy)>step*3)continue;
-      poly=clip(poly,x+.5*dx,y+.5*dy,dx,dy);
-    }
-    if(poly.length<3)continue;
-    stones.push({x,y,poly,key:r(0,tau),birth:r(.18,1.06)+.53*edge,z:r(-.008,.013)*S,
-      heal:r(2.26,3.18)+edge*2.28});
-  }
-  for(const side of [-1,1]){
-    for(let i=0;i<(narrow?5:8);i++){
-      const lead=i===0||i===2;
-      const x=(.5+side*(.5-r(.02,narrow?.196:.293)))*w;
-
-      const y=h*r(1.02,1.062);
-      const height=h*(lead?r(.402,.594):r(.148,.388));
-      const born=(lead?r(1.28,2.65):r(1.57,6.82))+.34*side;
-      const leaves=[];
-      const rows=lead?4:2;
-      for(let j=0;j<rows;j++){
-        const p=(j+.84)/rows;
-        for(const sign of [-1,1]){
-          const size=min(S*r(.107,.193),height*r(.32,.56))*(1.23-p*.58);
-          leaves.push({p:p+r(-.035,.032),sign,size,angle:sign*r(.48,1.31),pitch:r(-.71,.37),phase:r(0,tau)});
-        }
-      }
-      sprouts.push({x,y,height,born,leaves,phase:r(0,tau),side,
-        drift:r(-.066,.153)*S*-side,z:S*(.056+i*.014),duration:r(1.86,3.05)});
-    }
-  }
-
-  const skyV=`
+{
+const skyV=`
     attribute vec2 corner;
     varying vec2 uv;
     void main(){uv=corner;gl_Position=vec4(corner*vec2(2.,-2.)+vec2(-1.,1.),.0,1.);}
   `;
-  const common=`
+const common=`
     precision highp float;
     uniform sampler2D lattice;
     uniform vec2 view;
@@ -73,7 +18,7 @@ ArmoryNature('renewal',({w,h,ctx,gl,program,buffer,noise,quad,random:r,smooth})=
     }
     float bell(float x){return exp(-x*x);}
   `;
-  const skyF=common+`
+const skyF=common+`
     varying vec2 uv;
     uniform vec3 blade;
     void main(){
@@ -96,7 +41,7 @@ ArmoryNature('renewal',({w,h,ctx,gl,program,buffer,noise,quad,random:r,smooth})=
       gl_FragColor=vec4(col,rise*mass*.77+.25*light);
     }
   `;
-  const slabV=`
+const slabV=`
     attribute vec3 pos;
     attribute vec4 centre,face;
     uniform vec2 view;
@@ -118,7 +63,7 @@ ArmoryNature('renewal',({w,h,ctx,gl,program,buffer,noise,quad,random:r,smooth})=
       gl_Position=vec4(p/view*vec2(2.,-2.)+vec2(-1.,1.),.48-.61*pos.z,1.);
     }
   `;
-  const slabF=common+`
+const slabF=common+`
     varying vec3 point,normal;
     varying vec4 state;
     void main(){
@@ -143,7 +88,7 @@ ArmoryNature('renewal',({w,h,ctx,gl,program,buffer,noise,quad,random:r,smooth})=
       gl_FragColor=vec4(col,1.);
     }
   `;
-  const plantV=`
+const plantV=`
     attribute vec2 uv;
     attribute vec4 form;
     attribute vec2 angle;
@@ -201,7 +146,7 @@ ArmoryNature('renewal',({w,h,ctx,gl,program,buffer,noise,quad,random:r,smooth})=
       gl_Position=vec4(((base.xy/view*2.-1.)*d+(world.xy-base.xy)*2./view)*vec2(1.,-1.),-world.z/focal,d);
     }
   `;
-  const plantF=common+`
+const plantF=common+`
     varying vec3 normal;
     varying vec4 st;
     varying float young;
@@ -247,6 +192,112 @@ ArmoryNature('renewal',({w,h,ctx,gl,program,buffer,noise,quad,random:r,smooth})=
       gl_FragColor=vec4(col,1.);
     }
   `;
+const flowerSurface=[`
+    void deform(inout vec3 p,inout mat3 R,inout float energy){
+      p.y+=.046;
+      float radial=length(p.xy),a=atan(p.y,p.x+.000001);
+      float delay=.11*sin(a*3.)+.15*radial;
+      float opening=smoothstep(delay,.87+delay,motion.x);
+      float petal=smoothstep(.039,.19,radial);
+      float cup=(1.-opening)*petal;
+      float fold=-1.29*cup-.084*petal*sin(2.4*t+motion.y+a*3.);
+      R=roll(a)*yaw(fold)*roll(-a);
+      vec3 q=R*p;
+      p=mix(q,vec3(p.xy*(.19+.09*sin(a*6.)),radial*.94+.013),cup*.75);
+      p*=motion.z;
+    }`,`
+    vec3 sparks(){return vec3(1.,.92,.49);}
+    vec4 shade(){
+      vec3 key=normalize(vec3(-.55,.8,.38));
+      float through=sat(dot(-N,key));
+      float radial=length(local.xy);
+      float cup=smoothstep(.0,.42,radial);
+      vec3 wax=mix(vec3(.58,.78,.27),vec3(1.,.995,.94),.57*motion.x+.43*cup);
+      vec3 c=albedo*wax*(.53+.43*sat(dot(N,key))+.23*through);
+      c+=vec3(.96,1.,.73)*(.29*spec(key,43.)+.18*rim+.12*cup*through);
+      c+=vec3(1.,.79,.27)*bell(radial*7.)*(.29+light.x*.5);
+      return vec4(c,swordGap(.034,.225,.135));
+    }`];
+const birdSurface=[`
+    void deform(inout vec3 p,inout mat3 R,inout float energy){
+      float x=abs(p.x),s=sign(p.x);
+      float wing=smoothstep(.077,.133,x)*(1.-smoothstep(.13,.171,p.z))*smoothstep(-.083,-.015,p.y);
+      vec3 anchor=vec3(s*.084,.056,.041);
+      float phase=motion.x-1.52*x;
+      float up=.84*sin(phase)+.18;
+      float twist=cos(phase)*.44;
+      R=yaw(s*(.63+.28*sin(phase+.92))*wing)*roll(up*s*wing)*pitch(twist*wing);
+      p=anchor+R*(p-anchor);
+      p.y+=.036*sin(t*12.)*smoothstep(.10,.23,-point.z);
+      energy=wing;
+    }`,`
+    vec3 sparks(){return vec3(.96,1.,.73);}
+    vec4 shade(){
+      vec3 key=normalize(vec3(light.x,.82,.33));
+      vec3 sheen=mix(vec3(.09,.59,.48),vec3(.87,.75,.05),.5+.5*sin(9.*dot(V,N)+.86*t));
+      float neck=smoothstep(.033,.17,local.y)*sat(albedo.g*3.-albedo.r*2.);
+      vec3 c=pow(albedo,vec3(1.1))*(.58+.64*sat(dot(key,N)));
+      c+=sheen*(.51*spec(key,8.)+.28*neck+.27*rim)*sat(albedo.g*2.4);
+      c+=vec3(1.,.99,.69)*(.39*spec(key,68.)+.39*rim*rim);
+      c+=vec3(.95,.75,.35)*tex.w*.21*sat(dot(-key,N));
+      return vec4(c,(1.-tex.w*.13)*mix(swordGap(.034,.22,.098),1.,motion.y));
+    }`];
+ArmoryNature('renewal',({w,h,actor,landmark,spatial,ctx,gl,program,buffer,noise,quad,random:r,smooth})=>{
+  const {sin,cos,PI,min,max,abs,hypot}=Math,S=min(w,h),tau=2*PI,narrow=w<650;
+  const seed=r(1,73),stones=[],sprouts=[];
+  // Clip the slab into complementary cells, retaining the top, bevel and
+  // fracture walls of each piece. Adjacent edges coincide once healed.
+  const step=max(1,S*(narrow?.206:.156),max(w,h)/32),sites=[];
+  for(let y=-step;y<h+step;y+=step){
+    for(let x=-step;x<w+step;x+=step){
+      sites.push([x+step*r(.04,.95),y+step*r(.03,.97)]);
+    }
+  }
+  function clip(points,x,y,nx,ny){
+    const out=[];
+    for(let i=0;i<points.length;i++){
+      const a=points[i],b=points[(i+1)%points.length];
+      const u=(a[0]-x)*nx+(a[1]-y)*ny,v=(b[0]-x)*nx+(b[1]-y)*ny;
+      if(u<0)out.push(a);
+      if((u<0)!==(v<0))out.push([a[0]+(b[0]-a[0])*u/(u-v),a[1]+(b[1]-a[1])*u/(u-v)]);
+    }
+    return out;
+  }
+  for(const [x,y] of sites){
+    const edge=abs(x/w-.5)*2;
+    if(edge<.41||y/h<1.045-.382*min(1,edge)**3.2-.074*sin(x/step+seed))continue;
+    let poly=[[x-step*2,y-step*2],[x+step*2,y-step*2],[x+step*2,y+step*2],[x-step*2,y+step*2]];
+    for(const [px,py] of sites){
+      const dx=px-x,dy=py-y;
+      if((!dx&&!dy)||abs(dx)>step*3||abs(dy)>step*3)continue;
+      poly=clip(poly,x+.5*dx,y+.5*dy,dx,dy);
+    }
+    if(poly.length<3)continue;
+    stones.push({x,y,poly,key:r(0,tau),birth:r(.18,1.06)+.53*edge,z:r(-.008,.013)*S,
+      heal:r(2.26,3.18)+edge*2.28});
+  }
+  for(const side of [-1,1]){
+    for(let i=0;i<(narrow?5:8);i++){
+      const lead=i===0||i===2;
+      const x=(.5+side*(.5-r(.02,narrow?.196:.293)))*w;
+
+      const y=h*r(1.02,1.062);
+      const height=h*(lead?r(.402,.594):r(.148,.388));
+      const born=(lead?r(1.28,2.65):r(1.57,6.82))+.34*side;
+      const leaves=[];
+      const rows=lead?4:2;
+      for(let j=0;j<rows;j++){
+        const p=(j+.84)/rows;
+        for(const sign of [-1,1]){
+          const size=min(S*r(.107,.193),height*r(.32,.56))*(1.23-p*.58);
+          leaves.push({p:p+r(-.035,.032),sign,size,angle:sign*r(.48,1.31),pitch:r(-.71,.37),phase:r(0,tau)});
+        }
+      }
+      sprouts.push({rank:i,x,y,height,born,leaves,phase:r(0,tau),side,
+        drift:r(-.066,.153)*S*-side,z:S*(.056+i*.014),duration:r(1.86,3.05)});
+    }
+  }
+
   function renderer(){
     const sky=program(skyV,skyF),slab=program(slabV,slabF),plant=program(plantV,plantF);
     if(!sky||!slab||!plant)throw Error('Renewal shader unavailable');
@@ -310,6 +361,7 @@ ArmoryNature('renewal',({w,h,ctx,gl,program,buffer,noise,quad,random:r,smooth})=
       gl.useProgram(sky);gl.uniform1f(a.t,t);gl.uniform3f(a.blade,blade.x,blade.y,blade.height);quad(sky);
       gl.enable(gl.DEPTH_TEST);gl.useProgram(slab);gl.uniform1f(b.t,t);
       drawSlab(count=>gl.drawArrays(gl.TRIANGLES,0,count));
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,index);
       gl.useProgram(plant);gl.uniform1f(c.t,t);
       drawPlant(()=>{
         for(const s of sprouts){
@@ -414,5 +466,79 @@ ArmoryNature('renewal',({w,h,ctx,gl,program,buffer,noise,quad,random:r,smooth})=
     glow(b.x,b.y+b.height*.222,.138*b.height,.49+.19*sin(t*1.92));
   }
   const paint=gl?renderer():fallback;
-  return (t,b)=>{paint(t,b);shine(t,b);};
+  // Each corolla is rooted at the projected tip of a growing stem. The
+  // six petals unfurl from the throat, with alternating inner/outer whorls.
+  const flower=gl&&actor(...flowerSurface)('renewal-lily');
+  const bird=gl&&actor(...birdSurface)('renewal-hummer');
+  const focus=1.53*max(w,h),side=Math.random()<.5?-1:1;
+  spatial([[0,0],[1.45,-side*.25],[3.76,side*.26],[5.2,side*.34],[6.85,side*.13],[7.94,-side*.34],[9.44,-side*.15],[12,0]]);
+  const flowers=sprouts.filter(s=>s.rank===0||s.rank===2);
+  for(const f of flowers){
+    const main=f.rank===0;
+    f.x=w*(.5+f.side*(main?r(.268,.301):r(.386,.415)));
+    f.drift=0;
+    f.height=h*(main?r(.473,.542):r(.306,.375));
+    f.born=main?(f.side===side?1.39:2.1):r(2.45,3.92);
+    f.duration=main?2.32:r(1.78,2.27);
+    f.width=S*(main?(narrow?.238:.201):(narrow?.147:.125));
+  }
+  function blossom(s,t){
+    const u=smooth((t-s.born)/s.duration),a=s.phase+u*4;
+    const wind=.046*sin(a+t*1.28)+.084*cos(a);
+    const z=s.z+s.height*.044*sin(u*3.14+s.phase);
+    const d=1-z/(3.1*max(w,h));
+    const x=s.x+(s.height*wind*u+s.drift*u)/d,y=s.y-s.height*u/d;
+    const age=t-s.born-s.duration;
+    const width=s.width*(.18+.82*smooth((age+.62)/1.2));
+    const at=[x,y,z,width],pose=[-s.side*.31+.084*cos(t+s.phase),-.45+.104*sin(t*1.28+a),s.phase+.101*sin(1.56*t),1];
+    const open=smooth((age+.18)/1.52);
+    return {at,pose,age,open,tip:landmark(at,pose,focus,0,0,.158)};
+  }
+  function garden(t,b){
+    if(!gl)return;
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    const swap=smooth((t-6.41)/1.32),cross=sin(PI*swap),arrive=smooth((t-2.49)/1.95),leave=smooth((t-9.61)/1.84);
+    const sip=smooth((t-4.35)/.71)-smooth((t-5.81)/.63)+smooth((t-7.71)/.69)-smooth((t-9.21)/.58);
+    const guest=side*(1-2*swap);
+    let tx=0,ty=0;
+    ctx.save();ctx.globalCompositeOperation='lighter';
+    for(const s of flowers){
+      const {at,pose,age,open,tip}=blossom(s,t);
+      const weight=s.rank===0?.5+.5*s.side*guest:0;
+      tx+=tip[0]*weight;ty+=tip[1]*weight;
+      if(age<-.6)continue;
+      const pollinate=sip*weight;
+      const shown=flower(t,b,at,pose,[open,s.phase,.42+.58*smooth((age+.57)/1.17),0],[pollinate,0,0,0],smooth((age+.6)*3),focus);
+      if(!shown)continue;
+      const [x,y,L]=tip;
+      glow(x,y,L*.39,shown*open*(.26+pollinate*.4));
+      for(let j=0;j<27;j++){
+        const u=(j*.618+t*.62)%1,v=j*17+s.phase;
+        const dx=L*(.1+.61*u)*sin(v+u*3.04),dy=-L*(u+.14*cos(v+u));
+        glow(x+dx,y+dy,L*.022,shown*open*sin(u*PI)*(.34+.62*pollinate));
+      }
+    }
+    ctx.restore();
+    if(!bird?.ready?.()||t<2.4)return;
+    const fly=arrive-leave;
+    const x=tx-guest*S*.045*(1-sip)+side*w*(.46*(1-arrive)-.61*leave);
+    const y=ty-S*(.12-.11*sip+.015*sin(t*7.23)*(1-.71*sip))-h*(.287*cross+.23*(1-fly));
+    const pan=guest*1.33+.38+.16*cos(4.5*t)*(1-sip);
+    const pose=[pan,.23+.17*sip+.095*sin(2.48*t),-(.21+.75*sip)*guest-.26*cross,1];
+    const at=[x,y,S*(.132-.52*cross),S*(narrow?.366:.373)];
+    // Invert the projected beak position to pin it to the moving stamen.
+    const [bx,by,k]=landmark(at,pose,focus,-.124,.203,.232);
+    const zoom=k*(focus-at[2])/(focus*at[3]);
+    at[0]+=(x-bx)/zoom;at[1]+=(y-by)/zoom;
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    bird(t,b,at,pose,[t*47.4+sin(4.7*t)*.91,smooth(2*cross),0,0],[-side,0,0,0],smooth(fly*2.1),focus);
+  }
+  return (t,b)=>{paint(t,b);garden(t,b);shine(t,b);};
+},({actor,program})=>{
+  actor(...flowerSurface);
+  actor(...birdSurface);
+  program(skyV,skyF);
+  program(slabV,slabF);
+  program(plantV,plantF);
 });
+}

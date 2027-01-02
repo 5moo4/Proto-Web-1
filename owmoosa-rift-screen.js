@@ -1,8 +1,26 @@
 // XXXI • Beyond the cut. One scene stays fixed behind each shifting glass edge.
 'use strict';
-ArmoryNature('rift',({w,h,ctx:c,gl,atmosphere,random:r,smooth})=>{
-  const seed=r(1,63),unit=Math.min(h,w*.82),mobile=w<h*.77;
-  const sky=gl&&atmosphere(`
+{
+const edgeField=`
+      float side=pixel.x<blade.x?-1.:1.;
+      float span=max(1.,side>0.?view.x-blade.x:blade.x);
+      float y=uv.y-.5-side*.056;
+      float clock=time-(side>0.?.43:0.);
+      float growth=smoothstep(0.,2.03,clock);
+      float open=smoothstep(.34,3.83,clock)*(1.-smoothstep(8.3,11.8,clock));
+      float portrait=1.-smoothstep(.65,1.1,view.x/view.y);
+      float mid=.558+.197*portrait+y*side*(.51-.21*portrait)+.042*sin(y*11.+seed+side);
+      vec2 q=vec2(abs(pixel.x-blade.x)/span-mid,y);
+      float range=max(.0001, (.58+.05*side)*growth);
+      float profile=max(0.,1.-abs(y)/range);
+      float spread=(.004+open*(.24+.032*sin(time+side)))*profile;
+      vec2 p=vec2(q.x,uv.y);
+      vec3 folds=field(p*vec2(6.,10.)+seed);
+      float ripple=folds.b*.045+field(p*vec2(24.,42.)+time*.07).g*.028
+         +field(p*vec2(120.,221.)-time*.22).b*.015;
+      float dist=(abs(q.x+ripple)-spread-folds.r*spread*.36)*span;
+  `;
+const riftSky=`
     float hash(float x){return fract(sin(x*42.352+seed)*3928.348);}
     float mist(vec2 p){
       float m=0.;
@@ -77,23 +95,7 @@ ArmoryNature('rift',({w,h,ctx:c,gl,atmosphere,random:r,smooth})=>{
     }
     void main(){
       vec2 pixel=uv*view;
-      float side=pixel.x<blade.x?-1.:1.;
-      float span=max(1.,side>0.?view.x-blade.x:blade.x);
-      float y=uv.y-.5-side*.056;
-      float clock=time-(side>0.?.43:0.);
-      float growth=smoothstep(0.,2.03,clock);
-      float open=smoothstep(.34,3.83,clock)*(1.-smoothstep(8.3,11.8,clock));
-      float portrait=1.-smoothstep(.65,1.1,view.x/view.y);
-      float mid=.558+.197*portrait+y*side*(.51-.21*portrait)+.042*sin(y*11.+seed+side);
-      vec2 q=vec2(abs(pixel.x-blade.x)/span-mid,y);
-      float range=max(.0001, (.58+.05*side)*growth);
-      float profile=max(0.,1.-abs(y)/range);
-      float spread=(.004+open*(.24+.032*sin(time+side)))*profile;
-      vec2 p=vec2(q.x,uv.y);
-      vec3 folds=field(p*vec2(6.,10.)+seed);
-      float ripple=folds.b*.045+field(p*vec2(24.,42.)+time*.07).g*.028
-         +field(p*vec2(120.,221.)-time*.22).b*.015;
-      float dist=(abs(q.x+ripple)-spread-folds.r*spread*.36)*span;
+      ${edgeField}
       float hot=exp(-abs(dist)*.38)+.59*exp(-abs(dist)*.075);
       float fine=bell((dist-13.-folds.b*41.)*.8)*smoothstep(.02,.42,folds.g);
       float veil=exp(-abs(dist)/(.12*span))*(.53+folds.g);
@@ -115,7 +117,52 @@ ArmoryNature('rift',({w,h,ctx:c,gl,atmosphere,random:r,smooth})=>{
       col+=vec3(.34,.14,.76)*glow*exp(-abs(sword.x)*23.)*(.58+.34*sin(13.*sword.y+time*3.));
       gl_FragColor=vec4(col,min(1.,alpha*bound));
     }
-  `,seed);
+  `;
+const castleSurface=[`
+    void deform(inout vec3 p,inout mat3 R,inout float energy){
+      if(motes!=0){
+        float k=hash(point.zyx*173.5),u=fract(t*.32+k*19.);
+        float rock=1.-smoothstep(-.22,-.1,p.y);
+        energy=rock*sin(3.14159*u)*smoothstep(.885,.998,k)*.82;
+        float a=t*1.34+6.28*k;
+        p.xz+=u*.16*vec2(sin(a),cos(a));
+        p.y-=u*(.23+.35*k);
+        gl_PointSize=1.2+k*2.7;
+      }
+    }`,`
+    vec3 sparks(){return vec3(.65,.32,1.);}
+    vec3 field(vec2 p){return noiseAt(p);}
+    vec4 shade(){
+      vec2 pixel=pos,uv=pos/view;
+      float time=t,seed=motion.x;
+      ${edgeField}
+      float nearZ=(world.z-at.z)/at.w+motion.y;
+      float available=max(-dist,nearZ*at.w);
+      float alpha=smoothstep(.5,3.5,available)*smoothstep(.0,.08,profile+.29*motion.z);
+      vec3 key=normalize(vec3(-side,.63,.32));
+      vec3 violet=vec3(.63,.24,1.);
+      vec3 gold=vec3(1.,.69,.31);
+      float lower=1.-smoothstep(-.19,-.09,local.y);
+      vec3 halfLight=mix(vec3(.29,.12,.45),vec3(.93,.83,1.),sat(dot(N,key)));
+      vec3 c=albedo*halfLight*(1.13+.32*lower);
+      float faceLit=sat(dot(N,normalize(vec3(.27*side,-.5,-1.))));
+      float refraction=exp(-abs(available)*.082);
+      c+=vec3(.51,.41,.78)*(.94*spec(key,67.)+.71*rim*rim);
+      c+=violet*faceLit*(.19+.68*rim+.37*light.x);
+      float level=smoothstep(-.14,.036,local.y)*(1.-smoothstep(.187,.279,local.y));
+      float panes=smoothstep(.082,.22,albedo.r-albedo.b)*level;
+      c+=gold*panes*(1.06+.87*light.x);
+      c+=violet*exp(-abs(length(local.xz)-.184)*45.)*lower*light.x;
+      c+=vec3(1.,.62,1.)*refraction*(.48+.51*light.x);
+      vec3 n=noiseAt(local.xy*17.+t*.41);
+      float front=bell((local.y+.17+.065*n.x-motion.w)*31.);
+      c+=vec3(.87,.45,1.)*front*(.76+.58*light.x);
+      c=mix(c,c*vec3(.61,.21,1.)+vec3(.21,.12,.39),.71*(1.-smoothstep(-.13,.077,nearZ)));
+      return vec4(c,alpha*swordGap(.034,.202,.115));
+    }`];
+ArmoryNature('rift',({w,h,actor,landmark,spatial,ctx:c,gl,atmosphere,random:r,smooth})=>{
+  const seed=r(1,63),unit=Math.min(h,w*.82),mobile=w<h*.77;
+  const sky=gl&&atmosphere(riftSky,seed);
 
   const randShape=()=>Array.from({length:4},(_,i)=>{
     const a=i*Math.PI*.5+r(-.3,.3);
@@ -198,8 +245,57 @@ ArmoryNature('rift',({w,h,ctx:c,gl,atmosphere,random:r,smooth})=>{
       c.fill();c.lineWidth=.55+tip;c.strokeStyle='rgba(226,204,255,'+(.15+tip*.85+sheen*.57)+')';c.stroke();
     }
   }
+  // The near face can protrude past a tear while the portion still in
+  // the other world remains clipped by the exact animated glass contour.
+  const castle=gl&&actor(...castleSurface)('rift-citadel');
+  const {sin,cos,exp,PI,max,min}=Math;
+  const invert=Math.random()<.5?-1:1,focus=1.57*max(w,h),phase=r(0,2*PI);
+  spatial([[0,0],[.46,-.26],[1.23,.26],[3.2,-.32*invert],[4.42,.41*invert],[5.65,-.44*invert],[7.85,.18*invert],[9.21,-.17],[10.61,.24],[12,0]]);
+  function breach(t,b){
+    if(!castle?.ready?.())return;
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    for(const s of [-1,1]){
+      const upper=s===-invert;
+      const offset=upper?1.11:0,clock=t-offset;
+      const enter=smooth((clock-2.31)/2.28),leave=smooth((t-8.12+offset*.79)/2.41);
+      const lift=enter*(1-leave);
+      const turn=phase+s*(.32*t+.26*lift);
+      const span=s===1?w-b.x:b.x;
+      const height=(upper?(mobile?.349:.31):(mobile?.633:.65))+(mobile?.029:.052)*s+.041*sin(2.2*t+phase+s)+(upper?-1:1)*.119*(1-enter);
+      const y=height-.5-s*.056;
+      const center=cut(t,b,s,y,0);
+      const x=center-s*span*lift*(mobile?.134:.084)+s*span*.057*sin(turn);
+      const z=unit*(-.47+.72*lift);
+      const size=min(unit*(mobile?.484:.539),w*.38);
+      const at=[x,h*height,z,size],pose=[.85*sin(turn)+.14*s,-.195+.11*cos(turn+.3),upper?PI+.095*sin(t):.067*cos(1.12*t),1];
+      const strike=exp(-((clock-4.47)**2)*11)+.51*exp(-((t-9.245)**2)*9);
+      const slice=(clock-4.03)*.83;
+      const alpha=smooth((clock-1.32)/1.67)*(1-smooth((t-9.07+offset*.44)/1.73));
+      const seen=castle(t,b,at,pose,[seed,lift*.823-.434,lift,slice],[strike,0,0,0],alpha,focus,lift>.02);
+      if(!seen)continue;
+      const [ex,ey,L]=landmark(at,pose,focus,.0,-.456,.0);
+      const [px,py]=landmark(at,pose,focus,0,.46,.0);
+      c.save();c.globalCompositeOperation='lighter';
+      for(const [X,Y,R] of [[px,py,L*.12],[ex,ey,L*(.14+.16*strike)]]){
+        const glow=c.createRadialGradient(X,Y,0,X,Y,R);
+        glow.addColorStop(0,'#fcf3ff');glow.addColorStop(.16,'#ab6effa0');glow.addColorStop(1,'#7914ef00');
+        c.globalAlpha=seen*lift*(.68+.29*strike);c.fillStyle=glow;c.fillRect(X-R,Y-R,R*2,R*2);
+      }
+      // Fragments fall toward the opposite gravity well.
+      for(let i=0;i<52;i++){
+        const u=(t*.45+.618*i)%1;
+        const a=3.9*i+phase+.81*t;
+        const X=ex+cos(a)*L*(.031+.09*u);
+        const Y=ey+(upper?-1:1)*L*(u*u*.46-.051*sin(a));
+        const size=L*(.0016+.0044*sin(i*3.8)**4);
+        c.globalAlpha=seen*lift*(1-u);c.fillStyle=i%3?'#d8a1fe':'#fff1d3';
+        c.beginPath();c.ellipse(X,Y,size,size*2.3,a+u*3.48,0,2*PI);c.fill();
+      }
+      c.restore();
+    }
+  }
   return (t,b)=>{
-    if(sky)sky(t,b);else fallback(t,b);
+    if(sky){sky(t,b);breach(t,b);}else fallback(t,b);
     for(const o of glass){
       const age=t-o.start-1.81*Math.abs(o.y);
       if(age<=0)continue;
@@ -211,4 +307,8 @@ ArmoryNature('rift',({w,h,ctx:c,gl,atmosphere,random:r,smooth})=>{
       if(a>.005)shard(o,x,Y,t,a);
     }
   };
+},({atmosphere,actor})=>{
+  atmosphere(riftSky);
+  actor(...castleSurface);
 });
+}

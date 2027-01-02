@@ -1,39 +1,11 @@
 // XXVII · 불사의 원한
 'use strict';
-ArmoryNature('revenant',({w,h,gl,ctx,random,smooth,program,quad,noise,buffer})=>{
-  const {sin,cos,PI,min,max,hypot,abs}=Math;
-  const tau=PI*2,S=min(w,h),portrait=w<h*.89,seed=random(0,53);
-  const first=Math.random()>.5?1:-1;
-  const hands=[],sparks=[],soils=[];
-  for(const side of [-1,1]){
-    for(let i=0;i<(portrait?2:3);i++){
-      const near=i===0,delay=first===side?0:.58;
-      const hand={side,near,size:S*(near?(portrait?.198:.188):random(.067,.105)),
-        x:w*(.5+side*(near?random(.295,.349):i===1?.441:.219)),
-        y:h*(near?random(.546,.64):i===1?.721:.842),
-        rate:random(.84,1.26),begin:delay+(near?random(.92,1.36):random(.19,1.09)),
-        depth:near?.16:i===1?-.13:-.31,angle:near?random(.38,.8):random(.08,.37),
-        reach:random(1.68,2.78),end:random(8.71,9.94),phase:random(0,tau),
-        curl:random(.86,1.27),spread:random(.84,1.23)};
-      hands.push(hand);
-      for(let j=0;j<(near?72:33);j++)soils.push({
-        hand,dt:random(.01,1.39),size:random(.003,.042)*hand.size,
-        x:random(-.58,.58),vx:random(-.91,.91),vy:random(.3,1.6),
-        phase:random(0,tau),duration:random(.47,1.79)
-      });
-    }
-  }
-  hands.sort((a,b)=>a.depth-b.depth);
-  for(let i=0;i<(portrait?132:269);i++)sparks.push({
-    x:random(-.07,1.07),a:random(0,tau),z:random(.16,1.82),birth:random(.1,6.53),
-    life:random(2.97,6.77),y:random(.73,1.39),end:random(.27,.82)
-  });
-
-  const flat=`
+{
+const flat=`
     attribute vec2 corner;
     varying vec2 uv;
     void main(){uv=corner;gl_Position=vec4(uv*vec2(2.,-2.)+vec2(-1.,1.),0.,1.);}`;
-  const air=`
+const air=`
     precision highp float;
     varying vec2 uv;
     uniform sampler2D noiseMap;
@@ -92,7 +64,7 @@ ArmoryNature('revenant',({w,h,gl,ctx,random,smooth,program,quad,noise,buffer})=>
       alpha+=(1.-alpha)*.41*mist;
       gl_FragColor=vec4(col,alpha);
     }`;
-  const vertex=`
+const vertex=`
     attribute vec3 pos,normal,local;
     attribute vec2 material;
     uniform vec2 view;
@@ -102,7 +74,7 @@ ArmoryNature('revenant',({w,h,gl,ctx,random,smooth,program,quad,noise,buffer})=>
       P=pos;N=normal;M=material;Q=local;
       gl_Position=vec4(pos.xy/view*vec2(2.,-2.)+vec2(-1.,1.),-pos.z/min(view.x,view.y),1.);
     }`;
-  const fragment=`
+const fragment=`
     precision highp float;
     uniform sampler2D noiseMap;
     uniform vec2 view;
@@ -149,6 +121,79 @@ ArmoryNature('revenant',({w,h,gl,ctx,random,smooth,program,quad,noise,buffer})=>
       col=mix(col,vec3(.079,.133,.081)+.057*stone,haze*.71);
       gl_FragColor=vec4(col,1.);
     }`;
+const knightSurface=[`
+    void deform(inout vec3 p,inout mat3 R,inout float energy){
+      float neck=smoothstep(-.016,.068,p.y);
+      vec3 pivot=vec3(0.,.015,.0);
+      R=yaw(neck*motion.x)*pitch(neck*motion.y);
+      p=pivot+R*(p-pivot);
+      p.y+=.009*sin(t*2.24+light.x)*(1.-neck);
+      if(motes!=0){
+        float k=hash(point*141.);
+        float age=fract(t*(.33+.29*k)+k*41.);
+        float peel=abs(point.y-light.y-.15*age);
+        float spread=light.w*.33+.058;
+        p.x+=age*(.13*sin(k*68.+age*6.+t)+spread*(k-.46));
+        p.z+=age*(hash(point.zxy*77.)-.42)*.33;
+        p.y+=age*(.17+k*.35);
+        energy=sin(age*3.14159)*smoothstep(.86,.999,k)*(.04+.41*exp(-peel*8.)+.24*light.w);
+        gl_PointSize=1.+k*k*3.1;
+      }
+    }`,`
+    vec3 sparks(){return vec3(.64,1.,.28);}
+    vec4 shade(){
+      vec3 key=normalize(vec3(motion.z,.96,-.35));
+      vec3 acid=vec3(.56,1.,.18);
+      vec3 ice=vec3(.66,.84,1.);
+      vec2 curl=pos/min(view.x,view.y)*vec2(6.5,5.4)+vec2(light.x,t*.58);
+      vec3 n=noiseAt(curl),m=noiseAt(2.3*curl+2.8*n.xy);
+      float fog=n.r+.73*m.b+.37*noiseAt(curl*5.3+m.yz*2.27).g+.18*noiseAt(curl*17.+m.xy).r;
+      float cut=local.y-light.y+.18*fog+.032*sin(37.*local.x+2.4*t);
+      float visibility=smoothstep(-.08,.035,cut)*smoothstep(-.485,-.19,local.y+.08*fog);
+      float rust=bell((cut-.02)*15.);
+      vec3 l=normalize(vec3(motion.z,-.7,.6));
+      float moon=sat(dot(N,key)),r=pow(rim,2.);
+      float iron=spec(key,59.)+spec(normalize(vec3(-.35,.62,.63)),117.)*.58;
+      vec3 c=albedo*(vec3(.26,.32,.37)+ice*moon*.88+acid*sat(dot(N,l))*.59);
+      c+=ice*(.8*iron+r*(.16+.5*moon))+.37*spec(l,49.)*acid;
+      vec3 eye=vec3(abs(local.x)-.054,local.y-.244-abs(local.x)*.067,local.z-.201);
+      float slit=bell(length(eye*vec3(29.,108.,23.)));
+      float burn=motion.w*(slit*2.4+.26*bell(length(eye*vec3(17.,38.,19.))));
+      c+=acid*(burn+rust*(.32+.44*light.w)+.29*r*sat(fog+.36));
+      c+=vec3(.95,1.,.66)*slit*slit*motion.w;
+      float mist=sat(-local.y*1.23+.38*fog);
+      c=mix(c,vec3(.16,.262,.128),mist*.53);
+      return vec4(c,visibility*swordGap(.038,.24,.119));
+    }`];
+ArmoryNature('revenant',({w,h,actor,landmark,spatial,gl,ctx,random,smooth,program,quad,noise,buffer})=>{
+  const {sin,cos,PI,min,max,hypot,abs}=Math;
+  const tau=PI*2,S=min(w,h),portrait=w<h*.89,seed=random(0,53);
+  const first=Math.random()>.5?1:-1;
+  const hands=[],sparks=[],soils=[];
+  for(const side of [-1,1]){
+    for(let i=0;i<(portrait?2:3);i++){
+      const near=i===0,delay=first===side?0:.58;
+      const hand={side,near,size:S*(near?(portrait?.198:.188):random(.067,.105)),
+        x:w*(.5+side*(near?random(.295,.349):i===1?.441:.219)),
+        y:h*(near?random(.546,.64):i===1?.721:.842),
+        rate:random(.84,1.26),begin:delay+(near?random(.92,1.36):random(.19,1.09)),
+        depth:near?.16:i===1?-.13:-.31,angle:near?random(.38,.8):random(.08,.37),
+        reach:random(1.68,2.78),end:random(8.71,9.94),phase:random(0,tau),
+        curl:random(.86,1.27),spread:random(.84,1.23)};
+      hands.push(hand);
+      for(let j=0;j<(near?72:33);j++)soils.push({
+        hand,dt:random(.01,1.39),size:random(.003,.042)*hand.size,
+        x:random(-.58,.58),vx:random(-.91,.91),vy:random(.3,1.6),
+        phase:random(0,tau),duration:random(.47,1.79)
+      });
+    }
+  }
+  hands.sort((a,b)=>a.depth-b.depth);
+  for(let i=0;i<(portrait?132:269);i++)sparks.push({
+    x:random(-.07,1.07),a:random(0,tau),z:random(.16,1.82),birth:random(.1,6.53),
+    life:random(2.97,6.77),y:random(.73,1.39),end:random(.27,.82)
+  });
+
   const segments=14;
   // 19 palm/sleeve sections, 24 torn edges, 110 finger/nail and 16 tendon sections per hand.
   const vertices=gl?segments*169*hands.length:0;
@@ -171,6 +216,7 @@ ArmoryNature('revenant',({w,h,gl,ctx,random,smooth,program,quad,noise,buffer})=>
       gl.disable(gl.DEPTH_TEST);
       gl.useProgram(sky);gl.uniform1f(variables[0].time,t);
       gl.uniform3f(variables[0].source,b.x,b.y+b.height*.247,b.height);quad(sky);
+      awaken(t,b);
       if(!count)return;
       gl.enable(gl.DEPTH_TEST);
       gl.useProgram(skin);gl.uniform1f(variables[1].time,t);
@@ -318,6 +364,44 @@ ArmoryNature('revenant',({w,h,gl,ctx,random,smooth,program,quad,noise,buffer})=>
     if(a<.003)return;
     ctx.globalAlpha=min(1,a);ctx.drawImage(img,x-r,y-ry,r*2,ry*2);
   }
+  // The same burial fog cuts through the breastplate, flares on its
+  // broken contour and peels off small pieces of it at the second toll.
+  const knight=gl&&actor(...knightSurface)('revenant-wight');
+  const focus=max(w,h)*1.6;
+  const drift=portrait?random(.231,.264):random(.235,.299),turn=random(.34,.57);
+  spatial([[0,0],[1.45,.26*first],[2.3,-.28*first],[4.4,-.44*first],[5.4,-.17*first],[7.8,.18*first],[8.45,-.31*first],[10.25,.22*first],[12,0]]);
+  function awaken(t,b){
+    if(!knight?.ready?.())return;
+    const rise=smooth((t-.85)/2.97),death=smooth((t-8.33)/2.5);
+    const approach=smooth((t-2.79)/4.51),wake=smooth((t-2.03)/1.04);
+    const flash=Math.exp(-((t-8.46)**2)*14)+.55*Math.exp(-((t-5.42)**2)*25);
+    const fire=wake*(.76+.18*sin(5*t+seed)+.12*sin(11.3*t)+flash)*(1-death);
+    const size=S*(portrait?.52:.64);
+    const x=w*(.5-first*(drift+.044-.032*approach))+.017*S*sin(1.66*t+seed);
+    const y=h*(portrait?.411:.394)+S*((1-rise)*.31-.014*cos(t*1.77)+death*.078);
+    const at=[x,y,S*(-.41+.335*approach),size];
+    const pose=[first*(.238+.127*rise+.061*sin(t*1.7)),.067-.081*approach,first*.035*cos(.86*t+seed),1];
+    const pan=first*(turn-.77*smooth((t-3.11)/1.43)+.5*smooth((t-5.58)/1.97)+.05*sin(2.1*t));
+    const tilt=.48-.54*wake+.21*smooth((t-5.8)/1.65)-.39*death;
+    const cut=.636-1.13*rise+1.14*death;
+    const shown=knight(t,b,at,pose,[pan,tilt,first,fire],[seed,cut,0,death+flash*.32],rise*(1-.22*death),focus,true);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    if(!shown)return;
+    ctx.save();ctx.globalCompositeOperation='lighter';
+    for(const s of [-1,1]){
+      const u=s*.053,v=.233*cos(tilt)-.209*sin(tilt),z=.233*sin(tilt)+.209*cos(tilt);
+      const [ex,ey,L]=landmark(at,pose,focus,u*cos(pan)+z*sin(pan),.015+v,z*cos(pan)-u*sin(pan));
+      const e=fire*shown*smooth((.245-cut)*7)*smooth((1.21-s*(pan+pose[0]))*1.74);
+      shine(glint,ex,ey,L*.084,e*.47,L*.048);
+      shine(glint,ex,ey,L*(.068+.084*flash),e*.65,L*.006);
+      for(let j=0;j<12;j++){
+        const f=j/12;
+        shine(haze,ex-sin(1.28*t+f*3.)*f*L*.052-first*L*f*.073,ey-L*f*.12,L*(.023+f*.049),e*.192*(1-f));
+      }
+    }
+    shine(haze,x,y+size*.24,size*.69,.28*shown,size*.24);
+    ctx.restore();
+  }
   return (t,b)=>{
     next=0;count=0;
     if(!gl){
@@ -365,4 +449,9 @@ ArmoryNature('revenant',({w,h,gl,ctx,random,smooth,program,quad,noise,buffer})=>
       shine(glint,b.x+H*.014*sin(t*3.2+i),b.y+H*(.845-.61*u),H*.021,sin(u*PI)*.72,H*.144);
     }
   };
+},({actor,program})=>{
+  actor(...knightSurface);
+  program(flat,air);
+  program(vertex,fragment);
 });
+}

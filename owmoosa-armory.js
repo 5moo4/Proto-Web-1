@@ -250,7 +250,9 @@ async function loadArmoryRelic(gl,name,unit,valid,shared){
     soul:38,shadow:38,gravity:38,magnet:38,resonance:38,
     tide:39,earth:39,sand:39,forest:39,bloom:39,
     rune:40,radiance:40,beast:40,rose:40,blood:40,
-    crystal:40,swarm:40,astral:40,scripture:40,bone:40};
+    crystal:40,swarm:40,astral:40,scripture:40,bone:40,
+    silk:41,revenant:41,arsenal:41,renewal:41,mist:41,
+    rift:41,chronos:41,fallout:41,lunar:41,solar:41};
   // The shared renderer runs first. Cache one registration per sword.
   function loadEffect(id){
     if(scripts.has(id))return scripts.get(id);
@@ -270,7 +272,31 @@ async function loadArmoryRelic(gl,name,unit,valid,shared){
     document.head.append(script);
     return ready;
   }
+  // Only a settled selection or an explicit play queues its GPU programs.
+  // The heavier mesh/atlas pair still loads only during the actual scene.
+  let prepareTimer;
+  function prepareEffect(id){
+    const ready=loadEffect(id);
+    if(effectVersions[id]>=41){
+      ready.then(()=>{
+        if(weapons[ceremony?.winner??selected].id===id){
+          ArmoryNature.prepare?.(id);
+        }
+      }).catch(()=>{}); // The draw path can compile on demand.
+    }
+    return ready;
+  }
+  function queueSelection(id){
+    clearTimeout(prepareTimer);
+    if(!(effectVersions[id]>=41)||cinema||ceremony||navigator.connection?.saveData)return;
+    prepareTimer=setTimeout(()=>{
+      if(!cinema&&!ceremony&&!drag&&!settlePending&&!document.hidden&&weapons[selected].id===id){
+        prepareEffect(id).catch(()=>{});
+      }
+    },870);
+  }
   function stopEffect(){
+    clearTimeout(prepareTimer);
     playback++;
     clearTimeout(restartTimer);
     clearTimeout(presentTimer);
@@ -290,7 +316,7 @@ async function loadArmoryRelic(gl,name,unit,valid,shared){
     try{
       // Load while the gesture resolves. A double tap starts only the full-screen effect.
       const gesture=waitForSecondTap?new Promise(resolve=>setTimeout(resolve,tapWindow)):null;
-      await Promise.all([loadEffect(id),decodeImage(img,token),gesture]);
+      await Promise.all([prepareEffect(id),decodeImage(img,token),gesture]);
     }catch{
       if(token===playback){
         clearTimeout(loadTimer);
@@ -420,7 +446,9 @@ async function loadArmoryRelic(gl,name,unit,valid,shared){
     tide:2.49,earth:3.13,sand:3.87,forest:3.27,bloom:3.56,
     rune:4.18,radiance:2.34,beast:3.26,rose:6.14,blood:5.14,
     crystal:4.3,swarm:3.64,astral:3.48,scripture:5.03,bone:3.44,
-    rift:2.88,chronos:4.6,solar:5.27,mirror:6.93,dragon:2.37,colossus:2.22,
+    silk:3.64,revenant:7.38,arsenal:5.36,renewal:3.48,mist:6.26,
+    rift:4.07,chronos:4.6,fallout:4.05,lunar:4.09,solar:5.97,
+    mirror:6.93,dragon:2.37,colossus:2.22,
     void:1.09,magma:1.37,beam:3.42
   };
   async function syncSound(ready){
@@ -503,6 +531,7 @@ async function loadArmoryRelic(gl,name,unit,valid,shared){
       cards[i].dot.setAttribute('aria-current',String(i===selected));
       cards[i].card.setAttribute('aria-pressed',String(i===selected));
     }
+    queueSelection(w.id);
     releaseOffstageImages();
   }
   // Keep a short trail for reversing direction without retaining the whole reel.
@@ -643,7 +672,7 @@ async function loadArmoryRelic(gl,name,unit,valid,shared){
     present(150);
     // Only the selected effect gets this head start, not its neighbours.
     const id=weapons[selected].id;
-    if(effectVersions[id]>=38)loadEffect(id).catch(()=>{});
+    if(effectVersions[id]>=38)prepareEffect(id).catch(()=>{});
     if(document.fullscreenEnabled&&root.requestFullscreen&&!document.fullscreenElement){
       root.requestFullscreen().then(()=>{
         if(cinema)ownsFullscreen=true;
@@ -845,7 +874,7 @@ async function loadArmoryRelic(gl,name,unit,valid,shared){
     fateProgress.style.transform='scaleX(0)';
     // Start fetching the single winning effect while the reel is running.
     loadImage(winner,true);
-    loadEffect(weapons[winner].id).catch(()=>{}); // playSelected handles retries.
+    prepareEffect(weapons[winner].id).catch(()=>{}); // playSelected handles retries.
     loadSound(weapons[winner].id);
     if(!run.order){
       revealSword();

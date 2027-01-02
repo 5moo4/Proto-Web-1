@@ -1,26 +1,7 @@
 // XXXII · 시간의 잔향
 'use strict';
-ArmoryNature('chronos',({w,h,gl,ctx,random:r,smooth,atmosphere,program,buffer})=>{
-  const {PI,cos,sin,min,max,floor}=Math,tau=PI*2,S=min(w,h),seed=r(0,31);
-  const shade=gl&&atmosphere(`
-    void main(){
-      vec2 b=(uv*view-blade.xy)/blade.z;
-      vec2 p=uv-.5;
-      vec3 haze=field(p*5.+vec2(seed,time*.16));
-      vec3 smoke=field(p*13.+haze.xy*1.72-time*.31);
-      float u=uv.x+.31*uv.y+.018*sin(time*.97);
-      float beam=field(vec2(u*24.,seed)).r+.41*field(vec2(u*76.,time*.12)).g;
-      float hot=bell((time-5.6)*2.3);
-      vec3 sun=vec3(1.,.69,.32);
-      float edge=smoothstep(.04,.29,abs(b.x)+max(0.,abs(b.y-.5)-.4));
-      float a=smoothstep(0.,1.7,time-.65*length(p))*edge*.74;
-      vec3 colour=vec3(.068,.047,.042)+sun*(.28+beam*.36+haze.r*.24+smoke.g*.12)*(1.-uv.y*.89);
-      float rad=length(b-vec2(0.,.195));
-      float wave=bell((rad-(time-5.25)*.94)*14.);
-      float light=bell(b.x*21.)*bell((b.y-.54)*3.1)*(.19+.37*hot);
-      gl_FragColor=vec4(colour*a+sun*(.36*wave+light+.18*hot*edge),a);
-    }`,seed);
-  const vertex=`
+{
+const vertex=`
     attribute vec3 pt,nor;
     attribute float alloy;
     uniform vec2 view,pose;
@@ -41,7 +22,7 @@ ArmoryNature('chronos',({w,h,gl,ctx,random:r,smooth,atmosphere,program,buffer})=
       vec2 screen=axle.xy+v.xy*axle.z/(1.-v.z*.097);
       gl_Position=vec4(screen/view*vec2(2.,-2.)+vec2(-1.,1.),axle.w-v.z*.28,1.);
     }`;
-  const fragment=`
+const fragment=`
     precision highp float;
     varying vec3 n,p;
     varying float metal;
@@ -70,6 +51,94 @@ ArmoryNature('chronos',({w,h,gl,ctx,random:r,smooth,atmosphere,program,buffer})=
       col*=.61+.39*smoothstep(-.02,.08,p.z);
       gl_FragColor=vec4(col*fade,fade);
     }`;
+const shadeSky=`
+    void main(){
+      vec2 b=(uv*view-blade.xy)/blade.z;
+      vec2 p=uv-.5;
+      vec3 haze=field(p*5.+vec2(seed,time*.16));
+      vec3 smoke=field(p*13.+haze.xy*1.72-time*.31);
+      float u=uv.x+.31*uv.y+.018*sin(time*.97);
+      float beam=field(vec2(u*24.,seed)).r+.41*field(vec2(u*76.,time*.12)).g;
+      float hot=bell((time-5.6)*2.3);
+      vec3 sun=vec3(1.,.69,.32);
+      float edge=smoothstep(.04,.29,abs(b.x)+max(0.,abs(b.y-.5)-.4));
+      float a=smoothstep(0.,1.7,time-.65*length(p))*edge*.74;
+      vec3 colour=vec3(.068,.047,.042)+sun*(.28+beam*.36+haze.r*.24+smoke.g*.12)*(1.-uv.y*.89);
+      float rad=length(b-vec2(0.,.195));
+      float wave=bell((rad-(time-5.25)*.94)*14.);
+      float light=bell(b.x*21.)*bell((b.y-.54)*3.1)*(.19+.37*hot);
+      gl_FragColor=vec4(colour*a+sun*(.36*wave+light+.18*hot*edge),a);
+    }`;
+const vesselSurface=[`
+    void deform(inout vec3 p,inout mat3 R,inout float energy){}
+    `,`
+    uniform sampler2D manuscript;
+    vec3 sparks(){return vec3(1.,.58,.24);}
+    vec3 unturn(vec3 v){
+      vec3 c=cos(pose.xyz),s=sin(pose.xyz);
+      v.xy=mat2(c.z,-s.z,s.z,c.z)*v.xy;
+      v.yz=mat2(c.y,-s.y,s.y,c.y)*v.yz;
+      v.xz=mat2(c.x,s.x,-s.x,c.x)*v.xz;
+      return v;
+    }
+    vec4 shade(){
+      float radial=length(local.xz);
+      float clock=motion.x,hot=motion.y;
+      vec3 key=normalize(vec3(-.74,.69,.41)),sun=vec3(1.,.665,.234);
+      vec3 R=reflect(-V,N);
+      vec3 gold=albedo*vec3(1.07,.895,.69)*(.44+.86*sat(dot(N,key)));
+      gold+=sun*(.78*spec(key,77.)+.78*spec(normalize(vec3(.56,.39,.61)),61.)+.38*rim*rim);
+      gold+=vec3(1.,.86,.54)*bell((R.x+.43*R.y-.53*sin(clock))*18.)*.53;
+      gold+=sun*(.29+.53*hot)*bell(R.y*6.);
+      float gap=swordGap(.035,.201,.106);
+      if(radial>.144||abs(local.y-.009)>.351)return vec4(gold,gap);
+      vec3 F=normalize(face);
+      float cosine=sat(dot(V,F));
+      float fresnel=.046+.954*pow(1.-cosine,4.85);
+      vec3 through=refract(-V,F,.67);
+      vec3 D=unturn(through);
+      vec2 tc=vec2(pos.x/view.x,1.-pos.y/view.y);
+      vec2 bend=(through+V).xy*at.w/view*.28;
+      vec4 env=texture2D(manuscript,clamp(tc+bend,.001,.999));
+      vec3 glass=env.rgb+vec3(.194,.113,.059)*(1.-env.a);
+      vec3 ray=reflect(-V,F);
+      float streak=bell((ray.x+.27*ray.y-.32)*21.)+.47*bell((ray.x+.27*ray.y-.59)*44.);
+      float flame=pow(sat(dot(ray,key)),97.)+.14*pow(sat(dot(ray,key)),6.);
+      float lens=bell((abs(ray.y)-.62)*14.);
+      float fill=smoothstep(-.05,5.38,clock);
+      float top=.307-.209*fill,base=-.314+.177*fill;
+      float opacity=0.;
+      vec3 grains=vec3(0.);
+      float depth=.0;
+      // Trace a gravity-aligned bed, its conical surface and a stream of
+      // accelerated grains through the refracted ray in local coordinates.
+      for(int j=0;j<14;j++){
+        vec3 p=local+D*depth;
+        float radius=length(p.xz);
+        float pile=base+max(0.,.064-.69*radius)*(.41+.59*fill);
+        float hollow=top-.023*bell(radius*35.);
+        float solid=p.y<.01?pile-p.y:hollow-p.y;
+        float body=smoothstep(-.001,.006,solid);
+        float bulb=.117*sqrt(max(.0,1.-pow(min(1.,abs(abs(p.y-.01)-.203)/.169),2.)));
+        bulb=max(bulb,.016+.49*(.10-abs(p.y)));
+        float inner=1.-smoothstep(bulb-.011,bulb+.001,radius);
+        float stream=bell(radius*142.)*(.69+.31*sin(86.*clock-149.*sqrt(max(0.,.01-p.y))));
+        float weight=sat(body*inner+.85*stream)*(1.-opacity);
+        float grain=noiseAt(p.xy*335.+p.z*359.+floor(clock*12.)*.036).r;
+        float caustic=bell((p.x-.051+.03*p.y+.031*sin(5.*clock))*71.);
+        vec3 sand=mix(vec3(.53,.24,.045),vec3(1.,.72,.34),sat(.43+grain*1.46+p.z*2.3));
+        grains+=weight*(sand*(.82+.49*caustic+.31*hot)+sun*(.73*stream+.29*bell(solid*128.)));
+        opacity+=weight;
+        depth+=.016;
+      }
+      vec3 colour=glass*(1.-opacity)*.84+grains;
+      colour+=vec3(1.,.83,.56)*(fresnel*.67+.84*flame+.43*lens+.62*streak);
+      colour+=vec3(.63,.81,1.)*(.23*bell((ray.x+.55)*25.)+.23*fresnel);
+      return vec4(colour,gap*sat(.62+.37*opacity+fresnel));
+    }`];
+ArmoryNature('chronos',({w,h,actor,landmark,spatial,texture,gl,ctx,random:r,smooth,atmosphere,program,buffer})=>{
+  const {PI,cos,sin,min,max,floor}=Math,tau=PI*2,S=min(w,h),seed=r(0,31);
+  const shade=gl&&atmosphere(shadeSky,seed);
   // Brass wheels, with a turned shoulder on either side of each tooth.
   function wheel(teeth){
     const vertices=[];
@@ -191,6 +260,56 @@ ArmoryNature('chronos',({w,h,gl,ctx,random:r,smooth,atmosphere,program,buffer})=
     ctx.beginPath();ctx.arc(0,0,.038,0,tau);ctx.fill();
     ctx.restore();
   }
+  // Sample the actual gears behind the glass. The winding crown and the
+  // rails use the bronze atlas; only the two bulbs transmit the background.
+  const focus=max(w,h)*1.68,side=Math.random()<.5?-1:1;
+  const vessel=gl&&actor(...vesselSurface)('chronos-hourglass');
+  const sceneMap=gl&&texture();
+  if(gl){
+    gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,sceneMap);
+    for(const n of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,n,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.drawingBufferWidth,gl.drawingBufferHeight,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+    gl.activeTexture(gl.TEXTURE0);
+  }
+  spatial([[0,0],[.64,-.18*side],[2.18,.28*side],[4.63,.36*side],[5.6,0],[6.85,-.25*side],[7.71,.31*side],[8.95,.22*side],[12,0]]);
+  function rewind(t,b,clock){
+    if(!vessel?.ready?.())return;
+    const incoming=smooth((t-1.29)/2.32),out=smooth((t-8.73)/2.28),lift=incoming-out;
+    if(lift<=.003)return;
+    const hot=Math.exp(-((t-5.6)**2)*3.87);
+    const phone=w<h*.88;
+    const x=w*(.5+side*(phone?.293:.203)+side*.019*sin(.83*clock+seed));
+    const y=h*(.5-side*(phone?.158:.211)-side*(.667*(1-lift)+.022*cos(clock*1.37+seed)));
+    const L=S*(phone?.576:.478),z=S*(.1-.29*(1-lift));
+    const at=[x,y,z,L];
+    const pose=[side*(seed+.61*clock+1.42*(1-lift)),.149*sin(.93*clock+seed),side*(.096*cos(.75*clock+seed)+.94*(1-lift)),1];
+    gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,sceneMap);
+    const W=gl.drawingBufferWidth,H=gl.drawingBufferHeight;
+    const x0=max(0,floor((x-L*.42)*W/w)),x1=min(W,Math.ceil((x+L*.42)*W/w));
+    const y0=max(0,floor((h-y-L*.53)*H/h)),y1=min(H,Math.ceil((h-y+L*.53)*H/h));
+    if(x1>x0&&y1>y0)gl.copyTexSubImage2D(gl.TEXTURE_2D,0,x0,y0,x0,y0,x1-x0,y1-y0);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    const seen=vessel(t,b,at,pose,[clock,hot,0,0],[0,0,0,0],smooth(2*lift),focus);
+    if(!seen)return;
+    const [cx,cy,size]=landmark(at,pose,focus,0,.01,0);
+    ctx.save();ctx.globalCompositeOperation='lighter';
+    const halo=ctx.createRadialGradient(cx,cy,0,cx,cy,size*.25);
+    halo.addColorStop(0,'#fff1b9');halo.addColorStop(.18,'#ffac42b5');halo.addColorStop(1,'#fd6c1800');
+    ctx.globalAlpha=seen*(.23+hot*.57);ctx.fillStyle=halo;
+    ctx.fillRect(cx-size*.26,cy-size*.26,size*.52,size*.52);
+    ctx.fillStyle='#fff3ae';
+    for(let i=0;i<123;i++){
+      const u=(i*.618+clock*.77+3)%1;
+      const a=clock*2.81+12.87*i;
+      const radius=.181+.083*sin(PI*u);
+      const [px,py]=landmark(at,pose,focus,cos(a)*radius,.39-u*.78,sin(a)*radius);
+      const r=S*(.0013+.0013*sin(a)**6);
+      ctx.globalAlpha=seen*sin(PI*u)*(.32+.53*cos(i+clock*4)**4);ctx.fillRect(px,py,r,r);
+    }
+    ctx.restore();
+  }
   return (t,b)=>{
     const u=t-5.6;
     // Smooth deceleration through zero followed by an accelerated rewind.
@@ -206,6 +325,7 @@ ArmoryNature('chronos',({w,h,gl,ctx,random:r,smooth,atmosphere,program,buffer})=
       m.alpha=a*(m.z>.4?.52:.98);list.push(m);
     }
     paint(t,b,list);
+    rewind(t,b,clock);
     for(const m of list)if(m.n===40)dial(m,clock);
     ctx.globalCompositeOperation='lighter';ctx.fillStyle='#ffe3a0';
     const density=smooth(t/1.56)*smooth((11.5-t)/1.6);
@@ -220,4 +340,9 @@ ArmoryNature('chronos',({w,h,gl,ctx,random:r,smooth,atmosphere,program,buffer})=
     g.addColorStop(0,'#fff6de');g.addColorStop(.21,'#ffc3628d');g.addColorStop(1,'#ee931200');
     ctx.fillStyle=g;ctx.globalAlpha=.4+.53*Math.exp(-u*u*4);ctx.fillRect(0,0,w,h);
   };
+},({atmosphere,actor,program})=>{
+  atmosphere(shadeSky);
+  actor(...vesselSurface);
+  program(vertex,fragment);
 });
+}

@@ -1,51 +1,7 @@
 // XXVIII · 강철의 포화
 'use strict';
-ArmoryNature('arsenal',({w,h,ctx,gl,random:r,smooth,program,buffer,noise,quad})=>{
-  const {sin,cos,hypot,atan2,min,max,PI}=Math;
-  const S=min(w,h),tau=2*PI,seed=r(0,53),wind=r(-.067,.067);
-  const hand=Math.random()<.5?1:-1;
-  const jets=[];
-  for(let stage=0;stage<4;stage++){
-    const beat=.48+stage*2.49;
-    for(let k=0;k<8;k++){
-      const side=hand*(k%2?1:-1);
-      const u=k>>1;
-      const origin=(u===1||u===3)?'wall':'blade';
-      jets.push({stage,side,origin,k,phase:r(0,tau),alt:r(.34,.82),
-        start:beat+k*.257+r(-.088,.085),duration:r(1.53,2.37),arc:r(.045,.105),
-        nozzle:r(.040,.057),reach:r(.21,.52),depth:r(.29,.86)});
-    }
-  }
-  // A convoy arrives broadside, banks toward the blade and reverses thrust.
-  function ship(t,side){
-    const angle=seed+2.62*side;
-    const arrived=smooth((t-.45+.31*side)/2.28)*(1.-smooth((t-8.23-.39*side)/2.39));
-    const lift=.36+.082*sin(t*1.32+angle)+.022*sin(3.63*t+angle);
-    const x=w*(.5+side*(.79-.478*arrived+.043*sin(1.77*t+angle)));
-    const y=h*(lift+.19*(1.-arrived));
-    const size=min(S*.408,w*.353)*(.68+.32*arrived+.083*cos(t*1.94+angle));
-    return {x,y,size,yaw:-side*(.38+.31*cos(1.65*t+angle)),roll:side*.17*sin(t*1.93+angle),tilt:.19+.097*sin(1.7*t)};
-  }
-  // Every plume is evaluated at its actual launch positions. Older parcels
-  // decelerate, spread out, then rise and drift independently in the wind.
-  function at(j,b,u,age=0){
-    const a=j.side,H=b.height;
-    const m=smooth(u/.66);
-    const wave=sin(u*4.4+j.phase)-sin(j.phase);
-    let x,y;
-    if(j.origin==='blade'){
-      x=b.x+a*(j.nozzle*H+w*(j.reach*u+.059*wave*u));
-      y=b.y+H*j.alt-(b.y+H*j.alt+S*.32)*(.47*u+.53*u*u)-S*j.arc*sin(PI*u);
-    }else{
-      x=w*(.5+a*(.36+.08*sin(j.phase)+.19*u-j.arc*wave));
-      y=1.18*h-1.45*h*(.62*u+.38*u*u);
-    }
-    x+=S*(wind*age+.029*sin(j.phase+u*10.+age*1.1)*age);
-    y-=S*.047*age*age;
-    const size=S*(j.origin==='blade'?.043+.111*m:.144+.035*sin(j.phase)-.062*u)*(.82+.53*j.depth);
-    return {x,y,size};
-  }
-  const shared=`
+{
+const shared=`
     precision highp float;
     uniform sampler2D field;
     uniform float t,seed;
@@ -57,14 +13,14 @@ ArmoryNature('arsenal',({w,h,ctx,gl,random:r,smooth,program,buffer,noise,quad})=
     float bell(float d){return exp(-d*d);}
     const vec3 gold=vec3(1.,.45,.065),hot=vec3(1.,.93,.61);
   `;
-  const skyVertex=`
+const skyVertex=`
     varying vec2 uv;
     attribute vec2 corner;
     void main(){
       uv=corner;
       gl_Position=vec4(corner*vec2(2.,-2.)+vec2(-1.,1.),0.,1.);
     }`;
-  const clouds=shared+`
+const clouds=shared+`
     varying vec2 uv;
     uniform vec3 blade;
     uniform float ignition;
@@ -93,7 +49,7 @@ ArmoryNature('arsenal',({w,h,ctx,gl,random:r,smooth,program,buffer,noise,quad})=
       float aura=smoothstep(.21,.32,b.y)*(1.-smoothstep(.85,.94,b.y));
       gl_FragColor=vec4(colour*shade+(hot*slit+gold*line)*aura*strength,shade);
     }`;
-  const flightVertex=`
+const flightVertex=`
     attribute vec3 point,normal;
     attribute float alloy;
     varying vec3 P,N;
@@ -115,7 +71,7 @@ ArmoryNature('arsenal',({w,h,ctx,gl,random:r,smooth,program,buffer,noise,quad})=
       vec2 px=base.xy+base.z*pos.xy/(1.-pos.z*.4);
       gl_Position=vec4(px/view*vec2(2.,-2.)+vec2(-1.,1.),base.w-pos.z*.25,1.);
     }`;
-  const metal=shared+`
+const metal=shared+`
     varying vec3 P,N;
     varying float surface;
     uniform float ignition;
@@ -138,7 +94,7 @@ ArmoryNature('arsenal',({w,h,ctx,gl,random:r,smooth,program,buffer,noise,quad})=
       if(surface>3.5)col=vec3(1.,.96,.72);
       gl_FragColor=vec4(col,1.);
     }`;
-  const vaporVertex=`
+const vaporVertex=`
     attribute vec4 samplePoint;
     attribute vec4 state;
     varying vec2 local;
@@ -148,7 +104,7 @@ ArmoryNature('arsenal',({w,h,ctx,gl,random:r,smooth,program,buffer,noise,quad})=
       local=samplePoint.zw;flow=state;
       gl_Position=vec4(samplePoint.xy/view*vec2(2.,-2.)+vec2(-1.,1.),0.,1.);
     }`;
-  const smoke=shared+`
+const smoke=shared+`
     varying vec2 local;
     varying vec4 flow;
     void main(){
@@ -168,6 +124,80 @@ ArmoryNature('arsenal',({w,h,ctx,gl,random:r,smooth,program,buffer,noise,quad})=
       vec3 fire=gold*heat*1.43+hot*jet*2.31;
       gl_FragColor=vec4((plume+fire)*opacity,opacity);
     }`;
+const directorSurface=[`
+    void deform(inout vec3 p,inout mat3 R,inout float energy){
+      float fin=smoothstep(.17,.38,abs(p.x));
+      R=roll(sign(p.x)*(.09*motion.z+.032*sin(8.*t))*fin);
+      p=R*p;
+    }`,`
+    vec3 sparks(){return vec3(1.,.57,.18);}
+    vec4 shade(){
+      vec3 gold=vec3(1.,.43,.085);
+      vec3 cool=vec3(.63,.79,1.);
+      vec3 sun=normalize(vec3(-motion.x,.88,.31));
+      vec3 bounce=normalize(vec3(motion.x,-.61,.47));
+      float facing=sat(dot(N,sun)),fire=sat(dot(N,bounce));
+      float metal=spec(sun,91.)+.77*spec(bounce,41.)+.34*spec(sun,12.);
+      vec3 c=albedo*(vec3(.4,.46,.57)+1.1*facing*cool+fire*gold*(.68+motion.y));
+      c+=cool*(.61*metal+.58*pow(rim,3.)+.32*spec(vec3(0.,1.,.0),168.));
+      vec3 q=vec3(abs(local.x),local.yz);
+      float glass=bell(length((q-vec3(0.,.023,.243))*vec3(27.,45.,29.)));
+      float engine=bell(length((q-vec3(.082,.07,-.454))*vec3(30.,30.,14.)));
+      float marking=smoothstep(.25,.29,q.x)*bell((q.z-(q.x*.44-.24))*142.);
+      c+=gold*(glass*(1.51+motion.y)+engine*2.+.61*marking);
+      c+=gold*light.x*bell(length((q-vec3(.17,-.06,.065))*vec3(6.,8.,6.)));
+      c+=vec3(.54,.64,.74)*.17*light.y;
+      return vec4(c,swordGap(.038,.261,.084));
+    }`];
+ArmoryNature('arsenal',({w,h,actor,landmark,spatial,ctx,gl,random:r,smooth,program,buffer,noise,quad})=>{
+  const {sin,cos,hypot,atan2,min,max,PI}=Math;
+  const S=min(w,h),tau=2*PI,seed=r(0,53),wind=r(-.067,.067);
+  const hand=Math.random()<.5?1:-1;
+  const jets=[];
+  for(let stage=0;stage<4;stage++){
+    const beat=.48+stage*2.49;
+    for(let k=0;k<8;k++){
+      const side=hand*(k%2?1:-1);
+      const u=k>>1;
+      const origin=(u===1||u===3)?'wall':'blade';
+      jets.push({stage,side,origin,k,phase:r(0,tau),alt:r(.34,.82),
+        start:beat+k*.257+r(-.088,.085),duration:r(1.53,2.37),arc:r(.045,.105),
+        nozzle:r(.040,.057),reach:r(.21,.52),depth:r(.29,.86)});
+    }
+  }
+  // A convoy arrives broadside, banks toward the blade and reverses thrust.
+  function ship(t,side){
+    const angle=seed+2.62*side;
+    const arrived=smooth((t-.45+.31*side)/2.28)*(1.-smooth((t-8.23-.39*side)/2.39));
+    const lift=.36+.082*sin(t*1.32+angle)+.022*sin(3.63*t+angle);
+    const x=w*(.5+side*(.79-.478*arrived+.043*sin(1.77*t+angle)));
+    const y=h*(lift+.19*(1.-arrived)+(director?.ready?.()?.176:0));
+    const size=min(S*.408,w*.353)*(director?.ready?.()?.76:1)*(.68+.32*arrived+.083*cos(t*1.94+angle));
+    return {x,y,size,yaw:-side*(.38+.31*cos(1.65*t+angle)),roll:side*.17*sin(t*1.93+angle),tilt:.19+.097*sin(1.7*t)};
+  }
+  // Every plume is evaluated at its actual launch positions. Older parcels
+  // decelerate, spread out, then rise and drift independently in the wind.
+  function at(j,b,u,age=0){
+    const a=j.side,H=b.height;
+    const m=smooth(u/.66);
+    const wave=sin(u*4.4+j.phase)-sin(j.phase);
+    let x,y;
+    const mounted=j.rack&&director?.ready?.();
+    if(mounted){
+      x=j.rack[0]+j.vector*w*((.145+.04*j.side)*u+.021*sin(PI*2*u))+S*wave*u*.19;
+      y=j.rack[1]+(1.24*h-j.rack[1])*(.42*u+.58*u*u)+S*j.arc*sin(PI*u);
+    }else if(j.origin==='blade'){
+      x=b.x+a*(j.nozzle*H+w*(j.reach*u+.059*wave*u));
+      y=b.y+H*j.alt-(b.y+H*j.alt+S*.32)*(.47*u+.53*u*u)-S*j.arc*sin(PI*u);
+    }else{
+      x=w*(.5+a*(.36+.08*sin(j.phase)+.19*u-j.arc*wave));
+      y=1.18*h-1.45*h*(.62*u+.38*u*u);
+    }
+    x+=S*(wind*age+.029*sin(j.phase+u*10.+age*1.1)*age);
+    y-=S*.047*age*age;
+    const size=S*(mounted?.073+.114*m:j.origin==='blade'?.043+.111*m:.144+.035*sin(j.phase)-.062*u)*(.82+.53*j.depth);
+    return {x,y,size};
+  }
   // A lathed missile and a pair of armoured scouts share the same metal
   // shader. Coordinates for the missile point up, the scout lens faces +Z.
   function model(){
@@ -249,6 +279,7 @@ ArmoryNature('arsenal',({w,h,ctx,gl,random:r,smooth,program,buffer,noise,quad})=
     return (t,b,craft,rockets,count,power)=>{
       gl.disable(gl.BLEND);gl.disable(gl.DEPTH_TEST);sky(t,power);
       gl.uniform3f(blade,b.x,b.y,b.height);quad(bg);
+      command(t,b,power);
       gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);smog(t,power);
       gl.bindBuffer(gl.ARRAY_BUFFER,vb);gl.bufferData(gl.ARRAY_BUFFER,trail.subarray(0,count),gl.DYNAMIC_DRAW);
       exhaust.forEach((a,i)=>{gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,4,gl.FLOAT,false,32,i*16);});
@@ -305,6 +336,80 @@ ArmoryNature('arsenal',({w,h,ctx,gl,random:r,smooth,program,buffer,noise,quad})=
   }
   const paint=gl?renderer():fallback;
   const debris=Array.from({length:w<680?197:369},()=>({x:r(0,w),v:r(.17,1.14),phase:r(0,5),r:r(.59,2.9),life:r(1.15,3.42)}));
+  // A director banks between two firing stations. Record the hardpoint
+  // at ignition: smoke already in the air must not move with the aircraft.
+  const director=gl&&actor(...directorSurface)('arsenal-drone');
+  const focus=1.48*max(w,h),vertical=w<h*.92,base=r(.252,.293),dive=r(.095,.151);
+  spatial([[0,0],[.65,-hand*.29],[1.9,-hand*.41],[3.25,-hand*.22],[4.7,.12*hand],[5.75,.41*hand],[8.05,.29*hand],[9.45,-.32*hand],[12,0]]);
+  function formation(t){
+    const appear=smooth((t-.31)/1.75),swap=smooth((t-4.0)/1.37),exit=smooth((t-8.71)/1.75);
+    const side=hand*(2*swap-1);
+    const cross=sin(swap*PI);
+    const approach=appear*(1-.68*exit);
+    const x=w*(.5+side*(base+.035*sin(t*2.12+seed)+.52*(1-appear)+.58*exit));
+    const y=h*((vertical?.338:.234)+.032*sin(t*2.76+seed)+.023*cos(t*1.38)-(vertical?.239:.156)*cross-dive*(1-appear)+.086*exit);
+    const yaw=-side*(.644+.23*cos(1.78*t+seed))+.63*hand*cross+hand*1.89*exit;
+    const pitch=.54+.132*sin(t*2.12+seed)+.24*cross-.24*exit;
+    const roll=side*(.29+.21*sin(t*2.15))-.78*hand*cross+.54*hand*exit;
+    const depth=S*(-.66+.83*approach-.51*cross+.066*cos(2*t));
+    return [[x,y,depth,S*(vertical?.449:.518)],[yaw,pitch,roll,1]];
+  }
+  function mount(t,s){
+    const [place,pose]=formation(t);
+    return landmark(place,pose,focus,.173*s,-.064,.07);
+  }
+  const launches=jets.filter(j=>j.k===4||j.k===5);
+  for(const j of launches){
+    const [x,y]=mount(j.start,j.side);
+    j.rack=[x,y];
+    j.vector=x<w*.5?1:-1;
+  }
+  function command(t,b,power){
+    if(!director?.ready?.())return;
+    const [place,pose]=formation(t);
+    const lock=smooth((t-1.01)/.75)*(1-smooth((t-8.64)/.54));
+    const recoil=launches.reduce((a,j)=>max(a,Math.exp(-((j.start-t)**2)*118)),0);
+    const light=.57*power+.66*recoil;
+    const shown=director(t,b,place,pose,[(b.x-place[0])/w,light,pose[2],0],[recoil,1-lock,0,0],smooth((t-.28)*1.93),focus);
+    if(!shown)return;
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    ctx.save();ctx.globalCompositeOperation='lighter';
+    for(const wing of [-1,1]){
+      let prev;
+      for(let i=0;i<27;i++){
+        const u=i/26,age=u*.39;
+        const [q,p]=formation(t-age);
+        const [x,y,L]=landmark(q,p,focus,.081*wing,.072,-.443-.52*u);
+        const a=shown*(1-u)**1.82;
+        if(prev){
+          ctx.lineCap='round';
+          ctx.globalAlpha=a*.097;ctx.strokeStyle='#dea76d';ctx.lineWidth=L*(.065+.085*u);
+          ctx.beginPath();ctx.moveTo(...prev);ctx.lineTo(x,y);ctx.stroke();
+          ctx.globalAlpha=a*.72;ctx.strokeStyle='#ffdda1';ctx.lineWidth=L*.014*(1-u)+.15;ctx.stroke();
+        }
+        if(i<8)glow(x,y,L*.084,L*.068,a*(.254+.057*sin(32*t+i)));
+        prev=[x,y];
+      }
+      const [wx,wy,L]=mount(t,wing);
+      glow(wx,wy,L*.19,L*.16,shown*.93*recoil);
+      const [tipX,tipY]=landmark(place,pose,focus,wing*.365,-.055,-.14);
+      const flash=max(0,cos(t*5.14+wing))**17;
+      glow(tipX,tipY,L*.052,L*.039,shown*(.37+.62*flash));
+    }
+    const [x,y,L]=landmark(place,pose,focus,0,.026,.242);
+    const target=b.y+b.height*(.259+.12*(1-power)*(.56+.45*sin(t*2.72)));
+    const scan=lock*shown*smooth((Math.abs(place[0]-b.x)/w-.084)*8);
+    const brush=ctx.createLinearGradient(x,y,b.x,target);
+    brush.addColorStop(0,'#ffb242d9');brush.addColorStop(.67,'#ff7d2d24');brush.addColorStop(1,'#ffdb90b3');
+    ctx.globalAlpha=scan*(.17+.37*light);ctx.fillStyle=brush;
+    ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(b.x,target+.025*b.height*(1-power));ctx.lineTo(b.x,target-.025*b.height*(1-power));ctx.fill();
+    ctx.lineWidth=.94;ctx.strokeStyle=brush;ctx.globalAlpha=scan*(.52+.45*light);
+    ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(b.x,target);ctx.stroke();
+    glow(x,y,L*.13,L*.104,shown*(.74+.32*light));
+    glow(x,y,L*.31,L*.008,shown*(.5+.46*power));
+    glow(b.x,target,S*.089,S*.057,scan*(.63+.42*light));
+    ctx.restore();
+  }
   return (t,b)=>{
     const craft=[ship(t,-1),ship(t,1)],rockets=[];
     let count=0,power=0;
@@ -361,4 +466,10 @@ ArmoryNature('arsenal',({w,h,ctx,gl,random:r,smooth,program,buffer,noise,quad})=
     glow(b.x,y,H*(.107+.092*power),H*.127,.61+.34*power);
     glow(b.x,y,H*.44,H*.009,.52+.41*power);
   };
+},({actor,program})=>{
+  actor(...directorSurface);
+  program(skyVertex,clouds);
+  program(flightVertex,metal);
+  program(vaporVertex,smoke);
 });
+}

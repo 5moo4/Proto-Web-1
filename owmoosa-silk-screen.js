@@ -1,9 +1,7 @@
 // XXVI · 은실의 덫
 'use strict';
-ArmoryNature('silk',({w,h,ctx,gl,atmosphere,random:r,smooth})=>{
-  const {PI,sin,cos,abs,min,max,exp,hypot}=Math,tau=PI*2,unit=min(w,h);
-  const seed=r(1,70),hand=Math.random()<.5?-1:1,portrait=w<h*.87;
-  const light=gl&&atmosphere(`
+{
+const lightSky=`
     void main(){
       vec2 v=(uv*view-blade.xy)/blade.z;
       float t=time;
@@ -24,7 +22,45 @@ ArmoryNature('silk',({w,h,ctx,gl,atmosphere,random:r,smooth})=>{
       float alpha=.47+.25*side+.16*mist;
       float mask=.24+.76*smoothstep(.06,.48,abs(v.x)+max(.0,abs(v.y-.48)-.34));
       gl_FragColor=vec4(colour,alpha)*mask*veil;
-    }`,seed);
+    }`;
+const weaverSurface=[`
+    void deform(inout vec3 p,inout mat3 R,inout float energy){
+      if(normal.w<0.){
+        float side=sign(p.x),leg=floor(.5-normal.w*127./28.);
+        float cycle=motion.x+leg*2.63+side*1.54;
+        float reach=smoothstep(.122,.24,abs(p.x));
+        float load=max(0.,sin(cycle));
+        float tip=smoothstep(.17,.42,length(p.xz));
+        float stride=motion.y*reach;
+        vec3 joint=vec3(side*.115,.016,leg*.099-.167);
+        float spread=side*stride*(.19*cos(cycle)+.05*sin(t*3.+leg));
+        float lift=side*stride*(.36*load*tip-.054+.065*cos(1.7*t+leg));
+        R=yaw(spread)*roll(lift)*pitch(stride*.11*load*sin(leg*1.9));
+        p=joint+R*(p-joint);
+        p.y+=.017*load*stride*(1.-tip);
+      }else{
+        p.y+=.007*sin(6.*t)*smoothstep(.0,.12,-p.z);
+      }
+    }`,`
+    vec3 sparks(){return vec3(.67,.88,1.);}
+    vec4 shade(){
+      vec3 moon=normalize(vec3(-.4,.72,.43));
+      vec3 back=normalize(vec3(light.x,.36,-.54));
+      vec3 silk=vec3(.67,.83,1.);
+      float hairs=sat(dot(N,moon)),edge=rim*rim;
+      vec3 shell=pow(albedo,vec3(1.29))*vec3(.88,.98,1.12);
+      vec3 c=shell*(.39+.79*hairs+.5*sat(dot(N,back)));
+      c+=silk*(.51*spec(moon,23.)+1.14*spec(back,77.)+edge*(.34+.53*hairs));
+      c+=vec3(.94,1.,1.)*spec(normalize(vec3(cos(t*1.6),.58,.41)),95.)*.91;
+      float pearl=smoothstep(.37,.86,albedo.b);
+      c+=pearl*silk*(.25+.68*light.y);
+      c+=vec3(.14,.65,1.)*bell(length((local-vec3(.0,.052,.1))*vec3(24.,56.,47.)))*light.y;
+      return vec4(mix(c,vec3(.25,.33,.48),light.z),swordGap(.04,.23,.105));
+    }`];
+ArmoryNature('silk',({w,h,actor,landmark,spatial,ctx,gl,atmosphere,random:r,smooth})=>{
+  const {PI,sin,cos,abs,min,max,exp,hypot}=Math,tau=PI*2,unit=min(w,h);
+  const seed=r(1,70),hand=Math.random()<.5?-1:1,portrait=w<h*.87;
+  const light=gl&&atmosphere(lightSky,seed);
   const halo=document.createElement('canvas');halo.width=halo.height=96;
   const pen=halo.getContext('2d'),g=pen.createRadialGradient(48,48,0,48,48,48);
   for(const [d,c] of [[0,'#ffffff'],[.05,'#fff'],[.12,'#d5eeffa3'],[.29,'#bad5ff4d'],[1,'#92c1ff00']])g.addColorStop(d,c);
@@ -45,7 +81,7 @@ ArmoryNature('silk',({w,h,ctx,gl,atmosphere,random:r,smooth})=>{
   glass.beginPath();glass.ellipse(58,74,21,7,-.4,0,tau);glass.fill();
   glass.fillStyle='#fff';glass.beginPath();glass.ellipse(30,23,13,7,-.61,0,tau);glass.fill();
   glass.beginPath();glass.arc(18,37,3,0,tau);glass.fill();
-  const threads=[];
+  const threads=[],hubs=[];
   function tie(a,b,sag,birth,duration,strength,dew){
     const phase=r(0,tau),scatter=[];
     const len=min(hypot(b.x-a.x,b.y-a.y),unit*1.18);
@@ -62,6 +98,7 @@ ArmoryNature('silk',({w,h,ctx,gl,atmosphere,random:r,smooth})=>{
     const x=w*(.5+facing*r(.278,.372)),y=h*(k?r(.66,.797):r(.22,.351));
     const centre=at(x,y,unit*r(.04,.13)),tilt=r(-.46,.46);
     const radius=unit*(k?.32:.421),width=min(w*.41,radius*1.27);
+    hubs.push(centre);
     const roots=[],begin=1.02+k*.71;
     const rays=Array.from({length:count},(_,i)=>{
       const ang=i*tau/count+r(-.094,.093);
@@ -98,25 +135,28 @@ ArmoryNature('silk',({w,h,ctx,gl,atmosphere,random:r,smooth})=>{
   function filament(o,t,b){
     const age=t-o.birth,u=smooth(age/o.duration);if(u<.001)return;
     const {a,duration,sag,phase,strength}=o;
-    const alpha=smooth((11.86-t-.38*phase)/1.63)*strength;
+    const alpha=smooth((11.86-t-.38*phase)/1.63)*strength*(portrait?.74:1);
     if(alpha<.002)return;
     const x=a.guard?b.x+.014*b.height*cos(phase):a.x,y=a.guard?b.y+a.guard*b.height:a.y;
     const end=o.b;
-    const dx=end.x-x,dy=end.y-y;
+    const pulse=vibration(x,y,t),tip=vibration(end.x,end.y,t);
+    const startY=y+pulse*.021*unit;
+    const dx=end.x-x,dy=end.y+tip*.021*unit-startY;
     const pull=(.008*unit+.026*(a.z||0))*sin(4.1*t+seed+x*.005)+.016*unit*exp(-age*2.81)*sin(19.3*age+phase);
-    const curve=sag+min(1,abs(sag)/15)*pull;
-    const light=.57+.43*sin(x*.004+phase*.39+t*1.67);
+    const tremor=vibration(x+dx*.5,y+dy*.5,t);
+    const curve=sag+unit*.02*(tremor-(pulse+tip)*.5)+min(1,abs(sag)/15)*pull;
+    const light=.57+.84*abs(tremor)+.43*sin(x*.004+phase*.39+t*1.67);
     // De Casteljau split leaves the established part of a line in place.
-    ctx.beginPath();ctx.moveTo(x,y);ctx.quadraticCurveTo(x+.5*u*dx,y+(.5*dy+curve)*u,x+u*dx,y+u*dy+2*u*(1-u)*curve);
+    ctx.beginPath();ctx.moveTo(x,startY);ctx.quadraticCurveTo(x+.5*u*dx,startY+(.5*dy+curve)*u,x+u*dx,startY+u*dy+2*u*(1-u)*curve);
     ctx.globalAlpha=alpha*(.61+.39*light);ctx.strokeStyle='#d3e4ff';ctx.lineWidth=.52+.49*light;ctx.stroke();
-    if(u<1){glint(x+u*dx,y+u*dy+2*u*(1-u)*curve,10,alpha);return;}
+    if(u<1){glint(x+u*dx,startY+u*dy+2*u*(1-u)*curve,10,alpha);return;}
     const form=smooth((age-duration)*1.48);
     if(form<.01)return;
     for(const droplet of o.scatter){
       const f=droplet.u;
       const px=x+f*dx;
       if(px<0||px>w)continue;
-      const py=y+f*dy+2*f*(1-f)*curve;
+      const py=startY+f*dy+2*f*(1-f)*curve;
       if(py<0||py>h)continue;
       const sz=droplet.r*form*(.84+strength*.51);
       const shine=(.5+.5*cos(phase+.012*px+droplet.phase*.31-2.45*t))**19;
@@ -193,11 +233,85 @@ ArmoryNature('silk',({w,h,ctx,gl,atmosphere,random:r,smooth})=>{
     glint(x,y+.54*span,span*.75,.35+.26*sin(t*3.52));
     ctx.globalCompositeOperation='source-over';
   }
+  // The eight leg chains are labelled separately in the packed mesh. Paired
+  // legs plant out of phase, with the front pair feeling ahead of the stride.
+  const weaver=gl&&actor(...weaverSurface)('silk-spider');
+  spatial([[0,0],[1.3,hand*.26],[2.8,-hand*.18],[3.7,-hand*.41],[5.3,.31*hand],[7.6,-.28*hand],[9,.28*hand],[12,0]]);
+  const focus=max(w,h)*1.48,dropX=w*(.5-hand*r(.267,.325));
+  const impact=[[3.65,1],[5.29,0],[7.6,1],[9.01,0]];
+  const spray=impact.flatMap(([strike,i])=>Array.from({length:portrait?18:27},()=>{
+    const a=r(0,tau),v=r(.052,.292)*unit;
+    return {i,start:strike+r(.01,.23),vx:cos(a)*v,vy:sin(a)*v-unit*.074,sz:r(.88,4.1)};
+  }));
+  function vibration(x,y,t){
+    let amplitude=0;
+    for(const [hit,i] of impact){
+      if(t<hit||t>hit+1.8)continue;
+      const c=hubs[i],d=hypot(x-c.x,y-c.y)/unit;
+      const u=t-hit-d*.72;
+      if(u>0)amplitude+=sin(u*26)*exp(-4.1*u-d*2.3);
+    }
+    return amplitude;
+  }
+  function patrol(t,b){
+    if(!weaver?.ready?.())return false;
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    for(let i=0;i<2;i++){
+      const hub=hubs[i],side=i?-hand:hand,hit=i?3.65:5.29;
+      const plant=smooth((t-hit+.65)/.77),cross=smooth((t-hit-.33)/1.51);
+      const returnTrip=smooth((t-hit-2.12)/1.48);
+      const descend=smooth((t-.77-i*.16)/(hit-.84)),climb=smooth((t-8.95-i*.18)/2.49);
+      const shift=cross-returnTrip;
+      const span=unit*(i?(portrait?.391:.304):.204);
+      const bounce=vibration(hub.x,hub.y,t);
+      const aim=hub.x-side*unit*(.016+.135*shift);
+      const x=(i?dropX:hub.x+side*unit*.18)*(1-descend)+aim*descend
+        +side*unit*(.053*sin(t*2.32+seed+i)*descend*(1-plant)+.01*sin(t*2.45+i)+.112*climb);
+      const y=-span*.69+(hub.y+span*.69-span*.20-shift*unit*.054)*(descend-climb)
+        +unit*(.021*bounce+.008*cos(t*5.1+i));
+      const spin=side*(.37*sin(2.6*t+i)*(1-plant)-.14-.95*cross+1.93*returnTrip-.51*climb);
+      const at=[x,y,unit*(i?.16:-.13),span*(1+.14*shift)],pose=[.13*sin(3.25*t+i),1.12+.31*plant+.16*sin(t*2.09+i),spin,1];
+      const blink=exp(-((t-hit)**2)*9)+exp(-((t-hit-3.62)**2)*11);
+      const shown=weaver(t,b,at,pose,[t*6.3+5*cross+6*climb+i,.48+.54*abs(sin(t*1.26))+.24*shift,0,0],[side,blink,i?.0:.25,0],.99,focus);
+      if(!shown)continue;
+      const [rx,ry]=landmark(at,pose,focus,0,.03,-.132);
+      const [fx,fy,L]=landmark(at,pose,focus,0,.063,.103);
+      ctx.save();
+      ctx.globalAlpha=.76*shown;ctx.strokeStyle='#def7ff';ctx.lineWidth=1.06;
+      ctx.beginPath();ctx.moveTo(i?dropX:hub.x+side*unit*.18,-2);
+      ctx.quadraticCurveTo(rx+unit*.031*sin(t*2.64+i),ry*.56,rx,ry);ctx.stroke();
+      if(t>hit-.45){
+        const pull=smooth((t-hit+.45)/.46);
+        for(const j of [-1,1]){
+          const ex=hub.x+j*.07*unit,ey=hub.y+.008*unit*bounce;
+          ctx.globalAlpha=shown*(.36+blink*.54);
+          ctx.beginPath();ctx.moveTo(ex,ey);ctx.quadraticCurveTo(ex+(fx-ex)*pull*.39,ey+(fy-ey)*pull*.39+unit*(.01+bounce*.045),ex+(fx-ex)*pull,ey+(fy-ey)*pull);ctx.stroke();
+        }
+      }
+      ctx.globalCompositeOperation='lighter';
+      glint(fx,fy,L*.126,shown*(.32+blink*.62));
+      glint(rx,ry,L*.15,shown*(.19+.18*sin(4.32*t)));
+      ctx.restore();
+    }
+    return true;
+  }
+  function shaken(t){
+    for(const o of spray){
+      const u=t-o.start;if(u<0||u>1.15)continue;
+      const c=hubs[o.i],x=c.x+o.vx*u,y=c.y+o.vy*u+unit*.53*u*u;
+      const a=smooth((1.15-u)*2.6),size=o.sz*(1+u*.43);
+      ctx.globalAlpha=.86*a;
+      ctx.drawImage(pearl,x-size,y-size,size*2,size*(2+.52*u));
+      if(o.sz>2.7)glint(x,y,size*5,a*.39);
+    }
+  }
   return (t,b)=>{
     if(light)light(t,b);
     else{ctx.fillStyle='#121e37';ctx.globalAlpha=.54*smooth(t/2.4);ctx.fillRect(0,0,w,h);}
+    const active=patrol(t,b);
     for(const o of threads)filament(o,t,b);
-    spider(t);
+    if(!active)spider(t);
+    shaken(t);
     ctx.globalCompositeOperation='lighter';
     glint(b.x,b.y+.24*b.height,b.height*.192,.78+.17*cos(4.34*t));
     for(let i=0;i<47;i++){
@@ -207,4 +321,8 @@ ArmoryNature('silk',({w,h,ctx,gl,atmosphere,random:r,smooth})=>{
       glint(px,py,5+8*life,life*smooth(t-u*1.53));
     }
   };
+},({atmosphere,actor})=>{
+  atmosphere(lightSky);
+  actor(...weaverSurface);
 });
+}

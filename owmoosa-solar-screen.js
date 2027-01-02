@@ -1,9 +1,7 @@
 // XXXV · 태양의 심장
 'use strict';
-ArmoryNature('solar',({w,h,ctx,gl,atmosphere,random:r,smooth})=>{
-  const {sin,cos,min,max,exp,PI}=Math,turn=PI*2,seed=r(.22,67),side=sin(seed)<0?-1:1;
-  const R=min(.333*h,.379*w);
-  const corona=gl&&atmosphere(`
+{
+const coronaSky=`
     // Luminous gas advects on different scales, with a separate fine field
     // for the convection cells on the visible hemisphere.
     vec3 plasma(vec2 p){
@@ -100,7 +98,113 @@ ArmoryNature('solar',({w,h,ctx,gl,atmosphere,random:r,smooth})=>{
       float alpha=(.68+.24*bell(altitude*2.)+.22*moon)*fade;
       col=col*fade+vec3(1.,.53,.13)*glow*(.24+.18*sin(31.*d.y-6.*t));
       gl_FragColor=vec4(col,min(1.,alpha));
-    }`,seed);
+    }`;
+const phoenixSurface=[`
+    void deform(inout vec3 p,inout mat3 R,inout float energy){
+      float x=abs(p.x),s=sign(p.x),beat=motion.x;
+      float wing=smoothstep(.048,.105,x)*smoothstep(-.081,.021,p.y);
+      if(wing>.0){
+        vec3 joint=vec3(.066*s,.099,.0);
+        float wrist=smoothstep(.16,.456,x);
+        float pinion=smoothstep(.087,.44,x);
+        float down=beat-.76*wrist+.33*s-.15*p.y;
+        float sweep=.14+.34*cos(down)-.038*cos(21.*p.y+beat)*pinion;
+        float flap=motion.y*(.475*sin(down)-.131+.124*wrist*sin(down-1.03));
+        float fold=.098*cos(down-.5)*pinion+.035*sin(beat+64.*p.y)*wrist;
+        R=roll(s*wing*flap)*yaw(-s*wing*sweep)*pitch(wing*fold);
+        p=R*(p-joint)+joint;
+      }
+      float train=smoothstep(.0,.34,-p.y)*smoothstep(.0,.073,-p.z);
+      p.x+=train*(.084*sin(beat*.72+p.y*7.)-.195*motion.z);
+      p.z+=train*(.11*cos(beat*.73+p.y*5.+p.x*6.)-.047);
+      float head=(1.-smoothstep(.046,.089,x))*smoothstep(.129,.21,p.y);
+      vec3 neck=vec3(.0,.157,.065);
+      mat3 turn=yaw(light.w*head)*pitch(.113*head*cos(.53*beat));
+      p=turn*(p-neck)+neck;
+      R=turn*R;
+      energy=light.y-.68*x-.32*abs(point.y-.1);
+      if(motes!=0){
+        float a=hash(point),q=hash(point.yzx+1.1);
+        float u=clamp(.5-2.9*energy+.64*(q-.5),.0,1.);
+        gl_PointSize=1.+a*a*(3.+4.*light.z);
+        p.y+=u*(.21+.46*q)+u*u*.03*sin(beat+6.*q);
+        p.x+=u*(.52*a-.26+motion.z*.64)+.09*u*sin(beat*.7+5.*a);
+        p.z-=u*(.18+.7*q);
+        energy=.72*step(.87,a)*sin(u*3.14159)*(.68+.32*cos(t*13.+q*65.));
+      }
+    }`,`
+    vec3 sparks(){return mix(vec3(1.,.21,.035),vec3(1.39,.88,.35),tex.w);}
+    vec4 shade(){
+      vec2 fc=vec2(abs(local.x),local.y);
+      vec2 wind=vec2(light.x+.137*t,1.84*t);
+      vec2 q=fc*vec2(27.,13.)+local.z*34.+wind;
+      vec3 billow=noiseAt(q);
+      vec3 fire=noiseAt(q*3.7+billow.xy*1.92-wind*6.);
+      float amount=tex.w+.235*billow.r+.147*fire.g;
+      if(amount<-.062)discard;
+      vec3 sun=normalize(vec3(-pose.w*.82,.32,-.43));
+      vec3 key=normalize(vec3(.57*pose.w,.68,.46));
+      float bounce=sat(.65*dot(N,key)+.39);
+      float edge=sat(dot(N,sun)*.71+.34);
+      float glint=.54*spec(key,19.+rough*11.)+.89*spec(sun,29.);
+      vec3 bronze=albedo*vec3(.98,.77,.51);
+      vec3 color=bronze*(.29+.86*bounce+.57*edge)*(.68+.41*albedo);
+      color+=vec3(1.,.69,.24)*glint;
+      float filaments=sin(257.*(fc.x-.38*fc.y+local.z*.27)+4.28*fire.y);
+      float flicker=sat(.51+.78*billow.z+.49*fire.x+.26*filaments);
+      float tips=smoothstep(.19,.51,fc.x)+smoothstep(.065,.39,-fc.y);
+      float heat=pow(rim,2.69)*(.46+.78*edge)+tips*(.09+.71*flicker);
+      heat+=1.72*bell(21.*amount)+.21*bell(6.*amount);
+      heat+=.33*max(.0,1.-rough)*flicker;
+      heat*=motion.w;
+      color+=vec3(1.3,.31,.021)*heat+vec3(.38,.64,.19)*heat*heat;
+      color+=vec3(1.,.64,.29)*light.z*(.15+.81*rim);
+      return vec4(color,swordGap(.034,.212,.116)*smoothstep(-.06,.037,amount));
+    }`];
+const firePlumes=[`
+      attribute vec2 corner;
+      uniform vec2 view;
+      uniform vec4 box;
+      varying vec2 px;
+      void main(){
+        px=box.xy+box.zw*corner;
+        gl_Position=vec4((px/view*2.-1.)*vec2(1.,-1.),.0,1.);
+      }`,`
+      precision highp float;
+      varying vec2 px;
+      uniform sampler2D grain;
+      uniform vec4 source,midway,dest;
+      uniform vec3 blade;
+      uniform float t;
+      vec3 field(vec2 q){
+        vec2 u=fract(q);
+        return texture2D(grain,(floor(q)+u*u*(3.-2.*u)+.5)/256.).rgb-.5;
+      }
+      vec2 arc(vec2 p,vec2 a,vec2 b,float h){
+        vec2 v=b-a;
+        float u=clamp(dot(p-a,v)/max(.1,dot(v,v)),.0,1.);
+        return vec2(length(p-a-u*v),.5*u+h);
+      }
+      void main(){
+        vec2 uv=(px-source.xy)/source.z;
+        vec2 wind=vec2(midway.z,t*2.13);
+        vec3 eddy=field(uv*.73+wind);
+        vec3 f=field(uv*vec2(2.7,1.4)+1.05*eddy.xy+wind*1.82);
+        vec3 w=field(8.81*uv+f.yz+wind*4.5);
+        vec2 p=px+source.z*(.69*eddy.xy+.31*f.zy+.082*w.xz);
+        vec2 a=arc(p,source.xy,midway.xy,.0),b=arc(p,midway.xy,dest.xy,.5);
+        vec2 hit=a.x<b.x?a:b;
+        float d=hit.x/(source.z*(1.06-.67*hit.y));
+        float flame=(.76+.83*eddy.z+.7*f.x+.28*w.g)*exp(-3.14*d*d);
+        float bloom=.19*exp(-d*d*.51);
+        float e=max(.0,(bloom+flame)*(1.-hit.y*hit.y)*source.w);
+        e*=smoothstep(.031,.09,abs(px.x-blade.x)/blade.z);
+        gl_FragColor=vec4(vec3(1.22,.245,.023)*e+vec3(.04,.41,.115)*e*e,.32*min(1.,e));
+      }`];
+ArmoryNature('solar',({w,h,actor,landmark,spatial,program,noise,quad,ctx,gl,atmosphere,random:r,smooth})=>{
+  const {sin,cos,min,max,exp,PI}=Math,turn=PI*2,seed=r(.22,67),side=sin(seed)<0?-1:1;
+  const R=min(.333*h,.379*w);
+  const corona=gl&&atmosphere(coronaSky,seed);
 
   const embers=Array.from({length:w<650?476:1160},(_,i)=>({
     wait:r(.04,6.27),ttl:r(1.4,4.66),speed:r(.64,2.46),
@@ -123,10 +227,121 @@ ArmoryNature('solar',({w,h,ctx,gl,atmosphere,random:r,smooth})=>{
     ctx.fillStyle='#170c11b6';ctx.beginPath();ctx.arc(x,0,R*.94,0,turn);ctx.fill();
     ctx.restore();
   }
+  // The bird has a single shoulder on each side, an independently lagging
+  // wrist, and a train of long feathers that follows the previous bank.
+  const phoenix=gl&&actor(...phoenixSurface)('solar-phoenix');
+  spatial([[0,0],[2,side*.29],[2.75,side*.35],[3.5,side*.17],[4.25,side*.32],
+    [6.15,side*.16],[6.65,side*.35],[7.35,side*.2],[8.65,-.16*side],[9,-.38*side],[12,0]]);
+  const focus=max(w,h)*1.53,S=min(w,h),narrow=1-smooth((w/h-.62)/.63);
+  const high=r(-.032,.038),phase=r(-.33,.36),pace=r(.84,1.14),span=r(.962,1.029);
+  function flight(t,b){
+    const rise=smooth((t-1.2)/3.5),arc=smooth((t-4.5)/2.72),dive=smooth((t-7.33)/2.68);
+    const beat=4.02*(t-4.72)+2.01+phase-.98*pace*(1-rise)*(4.72-t)+.73*dive;
+    const bank=.31*(1-rise)-.09+.084*cos(2.1*t)+.13*arc+.54*dive;
+    const x=b.x+side*(w*(.253+.096*(1-rise)+.022*sin(t*1.51+seed)-.546*dive));
+    const y=h*(.531+.171*(1-rise)-.096*arc+high+.022*dive+.035*narrow)
+      +S*(.032*sin(beat-.4)+.032*cos(1.7*t+seed)+.164*sin(dive*PI));
+    const z=S*(-.796+.706*rise+.161*arc+.135*dive);
+    const at=[x,y,z,span*min(.474*w,.778*h)*(.57+.43*rise+.115*dive)];
+    const pose=[side*(-.68+.39*rise-.208*arc-.332*dive+.086*sin(t*1.45)),
+      -.068-.17*(1-rise)+.112*cos(t*1.71)+.24*dive,side*bank,side];
+    return {at,pose,beat,bank,stroke:.92+.19*sin(t*2.1+seed)-.57*dive};
+  }
+  // Sample the preceding wing strokes in 3D. Particles are released into
+  // world space, so they keep moving while the next stroke comes down.
+  function plumes(f,s,x,y,z){
+    const {beat,stroke,at,pose}=f;
+    const wrist=smooth((x-.16)/.296),pinion=smooth((x-.087)/.353);
+    const down=beat-.76*wrist+.33*s-.15*y;
+    const sweep=-s*(.14+.34*cos(down)-.038*cos(21*y+beat)*pinion);
+    const flap=s*stroke*(.475*sin(down)-.131+.124*wrist*sin(down-1.03));
+    const fold=.098*cos(down-.5)*pinion+.035*sin(beat+64*y)*wrist;
+    const v=(y-.099)*cos(fold)-z*sin(fold),d=(y-.099)*sin(fold)+z*cos(fold);
+    const u=(x-.066)*s*cos(sweep)+d*sin(sweep);
+    return landmark(at,pose,focus,u*cos(flap)-v*sin(flap)+s*.066,
+      .099+u*sin(flap)+v*cos(flap),d*cos(sweep)-(x-.066)*s*sin(sweep));
+  }
+  const feathers=[[.431,.373,.031],[.481,.289,-.024],[.446,.199,-.032],[.353,.096,-.042]];
+  // Place three turbulent wakes behind the two leading pinions and the
+  // train. Only the small rectangles swept by their recent paths are shaded.
+  function flamePass(){
+    if(!gl)return;
+    const fx=program(...firePlumes);
+    if(!fx)return;
+    const u=Object.fromEntries(['source','midway','dest','t','view','box','blade','grain'].map(k=>[k,gl.getUniformLocation(fx,k)]));
+    return (t,b,history,k)=>{
+      gl.useProgram(fx);gl.activeTexture(gl.TEXTURE0);noise();
+      gl.uniform1i(u.grain,0);gl.uniform2f(u.view,w,h);
+      gl.uniform3f(u.blade,b.x,b.y,b.height);
+      gl.uniform1f(u.t,t);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+      for(let s=-1;s<=1;s++){
+        const knots=[0,8,20].map(j=>{
+          const f=history[j],v=j/20;
+          let pt;
+          if(s)pt=plumes(f,s,...feathers[1]);
+          else{
+            const a=f.beat*.72-.38*7;
+            pt=landmark(f.at,f.pose,focus,-.018+.084*sin(a)-.195*f.bank,
+              -.38,-.13+.11*cos(f.beat*.73-2.01));
+          }
+          const [x,y,L]=pt;
+          return [x+L*v*side*(s*.051+.077*f.bank+.018*cos(t*4+v*7)),y-L*v*(s?.149:-.137),L];
+        });
+        const rad=knots[0][2]*(s?.043:.072);
+        const xs=knots.map(p=>p[0]),ys=knots.map(p=>p[1]);
+        const l=min(...xs)-2.3*rad,top=min(...ys)-2.3*rad;
+        gl.uniform4f(u.box,l,top,max(...xs)-l+2.3*rad,max(...ys)-top+2.3*rad);
+        gl.uniform4f(u.source,xs[0],ys[0],rad,k*(s?.93:1.43));
+        gl.uniform4f(u.midway,xs[1],ys[1],seed+s*13.9,0);
+        gl.uniform4f(u.dest,xs[2],ys[2],0,0);
+        quad(fx);
+      }
+      gl.disable(gl.BLEND);
+    };
+  }
+  const wake=gl&&flamePass();
+  function rebirth(t,b){
+    if(!phoenix?.ready?.()||t<1||t>10.82)return;
+    const f=flight(t,b),{at,pose,beat,bank,stroke}=f;
+    const emerge=smooth((t-1.18)/2.35),leave=smooth((t-8.81)/1.83);
+    const power=1.19*exp(-((t-6.17)**2)*9)+.51*exp(-((t-4.28)**2)*16)+.68*exp(-((t-9)**2)*12);
+    const cut=-.2+.88*emerge-.85*leave;
+    const heat=.77+.44*power+.22*sin(beat-.26);
+    const v=smooth((t-1)/1.62)*smooth((10.82-t)/.74);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    const shown=phoenix(t,b,at,pose,[beat,stroke,bank,heat],[seed,cut,power,-.16+.33*sin(t*1.68)],
+      v,focus,cut<.61||power>.19);
+    if(!shown)return;
+    ctx.save();ctx.globalCompositeOperation='lighter';
+    const trail=shown*smooth((cut-.151)/.29);
+    const history=[f];
+    for(let j=1;j<=29;j++)history.push(flight(t-j*.026,b));
+    if(wake&&trail>.008)wake(t,b,history,trail*(.83+.33*power));
+    for(const s of [-1,1])for(let i=0;i<feathers.length;i++){
+      for(let j=0;j<history.length;j++){
+        const u=j/(history.length-1),old=history[j];
+        const [x,y,L]=plumes(old,s,...feathers[i]);
+        const a=seed+i*3.73+j*5.52+3.42*t;
+        const px=x+L*u*(.043*sin(a)+.046*s*side+.076*bank*side);
+        const py=y+L*u*(.063*cos(2.7*a)-.134);
+        const k=trail*(1-u)**2*(.68+.32*sin(a*2.7))*(1-.074*i);
+        if(k<.005||Math.abs(px-b.x)<b.height*.042)continue;
+        const rad=L*(.018+.036*u);
+        spark(px,py,rad,rad*1.61,k*.76);
+        if(j%3===0)spark(px,py,rad*.23,rad*.21,k);
+      }
+    }
+    const [px,py,L]=landmark(at,pose,focus,0,.088,.103);
+    const energy=shown*(.49+.32*power+.083*cos(beat*2))*smooth((cut+.051)*6);
+    spark(px,py,L*.142,L*.18,energy);
+    spark(px,py,L*.316,L*.009,energy*.69);
+    ctx.restore();
+  }
   return (t,b)=>{
     const H=b.height,cy=b.y+.463*H;
     const occulted=R*side*(2.27-2.27*smooth((t-1.4)/4.64)-2.37*smooth((t-6.21)/4.7));
     if(corona)corona(t,b);
+    rebirth(t,b);
     ctx.translate(b.x,cy);
     if(!corona)eclipse(occulted);
     ctx.globalCompositeOperation='lighter';
@@ -175,4 +390,9 @@ ArmoryNature('solar',({w,h,ctx,gl,atmosphere,random:r,smooth})=>{
     spark(0,-.257*H,H*.47,5.3,k*.7);
     spark(0,.397*H,H*.195,H*.125,.91*smooth((t-1.4)/2));
   };
+},({atmosphere,actor,program})=>{
+  atmosphere(coronaSky);
+  actor(...phoenixSurface);
+  program(...firePlumes);
 });
+}

@@ -1,9 +1,8 @@
 // XXXIII • The twilight bloom. Rising convection lifts the incandescent crown,
 // then exposes its darkening skin and the column of ash in its wake.
 'use strict';
-ArmoryNature('fallout',({w,h,ctx:c,gl,atmosphere,random:r,smooth})=>{
-  const side=Math.random()<.5?1:-1,seed=r(1,82)*side,scale=Math.min(h,w*.9);
-  const storm=gl&&atmosphere(`
+{
+const stormSky=`
     vec3 vapor(vec2 p){
       vec3 cloud=vec3(0.);
       float a=.58;
@@ -131,7 +130,7 @@ ArmoryNature('fallout',({w,h,ctx:c,gl,atmosphere,random:r,smooth})=>{
       float ring=abs(q.x)-front*.82;
       col+=vec3(1.24,.66,.08)*(shock*1.6+.93*ash*bell(ring*8.));
       col+=vec3(1.48,1.31,.79)*flash*exp(-dist*1.92);
-      float support=smoothstep(.12,.45,abs((pixel.x-blade.x)/blade.z));
+      float support=smoothstep(mix(.12,.048,portrait),mix(.45,.222,portrait),abs((pixel.x-blade.x)/blade.z));
       float power=mix(.14,1.,support);
       vec2 sword=(pixel-blade.xy)/blade.z;
       float aura=bell(sword.x*16.)*smoothstep(.21,.28,sword.y)*(1.-smoothstep(.75,.94,sword.y));
@@ -139,7 +138,88 @@ ArmoryNature('fallout',({w,h,ctx:c,gl,atmosphere,random:r,smooth})=>{
       col+=vec3(1.,.65,.07)*(.41+.42*plume.g)*aura;
       gl_FragColor=vec4(max(vec3(0.),col)*fade,alpha*power*fade);
     }
-  `,seed);
+  `;
+const towerSurface=[`
+    void deform(inout vec3 p,inout mat3 R,inout float energy){
+      float stress=smoothstep(-.32,.3,p.y);
+      float buckle=motion.z*stress;
+      float fall=smoothstep(-.17,.5,p.y+.56*motion.z)*motion.z;
+      R=roll((.16*buckle+.48*fall)*motion.x);
+      p=R*(p+vec3(0.,.35,0.))-vec3(0.,.35,0.);
+      p.y-=.47*fall;
+      p.x-=motion.x*.024*sin(motion.y*22.+point.y*8.)*light.x*stress;
+      if(motes!=0){
+        float k=hash(point*133.);
+        float u=fract(t*.52+31.*k);
+        p.x-=u*(.39+.42*k)*motion.x;
+        p.y+=u*k*.27-u*u*.49;
+        p.z+=u*k*.54;
+        energy=sin(u*3.14)*smoothstep(.891,.998,k)*(.23*motion.z+.73*light.x);
+        gl_PointSize=1.+k*3.;
+      }
+    }`,`
+    vec3 sparks(){return vec3(1.,.39,.05);}
+    vec4 shade(){
+      vec3 sun=normalize(vec3(motion.x,.39,.23));
+      vec3 fire=vec3(1.,.41,.09);
+      float lightness=sat(dot(N,sun));
+      vec2 p=local.xy*15.+vec2(0.,.79*t);
+      vec3 dust=noiseAt(p)+noiseAt(4.7*p)*.43;
+      vec3 c=albedo*(vec3(.23,.15,.11)+fire*lightness*(.66+light.x));
+      c+=fire*(.22*spec(sun,39.)+.27*rim*rim+light.x*.43);
+      c+=fire*sat((.31-albedo.r)*4.)*smoothstep(.11,.51,dust.r)*motion.z;
+      float cover=smoothstep(-.17,.04,local.y-.38*motion.z+.14*dust.y);
+      c=mix(vec3(.42,.15,.045),c,.56+.44*cover);
+      return vec4(c,cover*swordGap(.035,.214,.108));
+    }`];
+const maskSurface=[`
+    void deform(inout vec3 p,inout mat3 R,inout float energy){
+      if(motes!=0){
+        float k=hash(point*187.),u=fract(t*(.31+.43*k)+k*34.);
+        float band=abs(point.y-motion.z+u*.237);
+        p.x-=u*motion.x*(.62+.33*k+.17*sin(8.*k+t));
+        p.y+=u*(.27+.28*sin(k*91.+t))-.64*u*u;
+        p.z+=u*k*.29;
+        energy=smoothstep(.81,.986,k)*sin(u*3.14)*exp(-band*8.)*.8;
+        gl_PointSize=1.+k*3.6;
+      }
+    }`,`
+    uniform sampler2D manuscript;
+    vec3 sparks(){return vec3(1.,.34,.047);}
+    vec4 shade(){
+      vec3 key=normalize(vec3(motion.x,.53,.33));
+      vec3 fire=vec3(1.,.43,.105),R=reflect(-V,N);
+      float heat=motion.y;
+      vec3 soot=noiseAt(local.xy*9.+local.z*8.)+.46*noiseAt(31.*local.yz);
+      float band=local.y-motion.z+.31*soot.y;
+      float faceLight=sat(dot(N,key));
+      vec3 c=pow(albedo,vec3(1.36))*(vec3(.35,.34,.316)+fire*faceLight*(.96+heat));
+      c+=fire*((.12+.64*faceLight)*rim+.41*spec(key,28.)+.093*heat);
+      c+=vec3(.59,.75,.86)*(.5*spec(normalize(vec3(-motion.x,.73,.23)),74.)+.113*rim);
+      vec3 g=local-vec3(.14,.064,.22);
+      float left=step(g.x,.0);
+      vec2 uv=vec2((g.x+(left-.5)*.323)*(left>.5?8.95:12.6),g.y*9.51);
+      float radius=length(uv);
+      float glass=(1.-smoothstep(.861,1.,radius))*smoothstep(.109,.173,local.z);
+      if(glass>.001){
+        // Convex lenses mirror the very same boiling cloud that is drawn
+        // across the sword. Parallax shifts the two reflections independently.
+        vec2 look=uv*(.76+.21*radius*radius)+.126*R.xy+.04*soot.xz;
+        look.x=-look.x+.174*(pose.x+.47)+(left-.5)*.23;
+        vec2 tc=clamp(.5+.5*look,.004,.996);
+        vec3 sky=texture2D(manuscript,tc).rgb;
+        vec3 reflected=sky*vec3(.92,.87,.69)+vec3(.122,.046,.017);
+        reflected+=fire*bell((radius-.947)*19.)*.57;
+        reflected+=vec3(1.,.89,.73)*bell((uv.x-.37*uv.y+.41)*16.)*(.19+.42*uv.y);
+        reflected+=vec3(.78,.84,1.)*bell(length(uv-vec2(-.51,.43))*6.7)*.68;
+        c=mix(c,reflected,glass);
+      }
+      c+=vec3(1.6,.43,.039)*bell(band*17.)*(.73+.48*soot.z);
+      return vec4(c,smoothstep(-.046,.044,band)*swordGap(.036,.2,.125));
+    }`];
+ArmoryNature('fallout',({w,h,actor,landmark,spatial,texture,ctx:c,gl,atmosphere,random:r,smooth})=>{
+  const side=Math.random()<.5?1:-1,seed=r(1,82)*side,scale=Math.min(h,w*.9);
+  const storm=gl&&atmosphere(stormSky,seed);
   const ash=Array.from({length:w<600?187:415},()=>({
     x:r(0,1),y:r(0,1.12),size:(.3+Math.pow(Math.random(),6)*3.2)*Math.max(.74,scale/740),
     a:r(0,6.28),speed:r(.04,.26),start:r(0,4),burn:Math.random()
@@ -195,10 +275,60 @@ ArmoryNature('fallout',({w,h,ctx:c,gl,atmosphere,random:r,smooth})=>{
     gas(X,Y,.21*scale,'#ff832991','#fd67012b');
     c.restore();
   }
+  // The shock reaches the derelict refinery after the flash. Let the
+  // floors buckle in succession, and shed hot ash into the pressure front.
+  const {sin,cos,max,min,exp}=Math,phone=w<h*.81,focus=max(w,h)*1.59;
+  const tower=gl&&actor(...towerSurface)('fallout-tower');
+  const mask=gl&&actor(...maskSurface)('fallout-mask');
+  const atlas=gl&&texture(),ratio=gl?gl.drawingBufferHeight/h:1;
+  const lensSize=max(1,min(gl?.drawingBufferWidth||1,gl?.drawingBufferHeight||1,Math.round(scale*ratio*(phone?.41:.597))));
+  if(gl){
+    gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,atlas);
+    for(const k of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,lensSize,lensSize,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+    gl.activeTexture(gl.TEXTURE0);
+  }
+  spatial([[0,0],[.65,.31*side],[1.16,.42*side],[2.16,-.34*side],[4.04,-.19*side],[5.04,-.43*side],[7.71,.14*side],[9.21,-.23*side],[12,0]]);
+  const delay=r(-.18,.32),pitch=r(.08,.28);
+  function ruins(t,b,X,Y,rise){
+    const fall=smooth((t-2.17-delay)/3.23);
+    const shock=exp(-((t-2.15-delay)**2)*7.13)+.54*exp(-((t-.65)**2)*12.);
+    const front=smooth((t-2.04-delay)/2.15),burn=smooth((t-6.82-delay)/3.65);
+    if(front>0&&mask?.ready?.()){
+      const height=(.29+.108*smooth((t-1.22)/3.1))*rise*(1+1.24*(1-smooth((w/h-.49)/.51)))+.009*(t-.32);
+      const cx=min(gl.drawingBufferWidth-lensSize,max(0,Math.round(X*ratio-lensSize*.5)));
+      const cy=min(gl.drawingBufferHeight-lensSize,max(0,Math.round((h-Y+height*scale*.86)*ratio-lensSize*.5)));
+      gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,atlas);
+      gl.copyTexSubImage2D(gl.TEXTURE_2D,0,0,0,cx,cy,lensSize,lensSize);gl.activeTexture(gl.TEXTURE0);
+    }
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    for(const i of [1,0]){
+      const lift=i?.55*fall:fall;
+      const place=[w*(.5-side*(i?.198:.379)),h*(i?.614:.492),scale*(i?-.63:-.16),scale*(i?.51:.76)];
+      tower(t,b,place,[side*(i?-.24:.19),-.096,0,side],[side,t,lift,0],[shock,0,0,0],smooth(t*1.63)*(i?.65:.97),focus,shock>.02||lift>.15);
+    }
+    if(front<=0)return;
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    const x=w*(.5-side*(.268+.038*sin(1.14*t+seed)+.39*(1-front)+.115*burn));
+    const y=h*((phone?.445:.481)+.044*sin(t*1.19+seed)+.39*(1-front)+.129*burn);
+    const size=scale*(phone?.427:.491);
+    const place=[x,y,scale*(-.28+.52*front+.058*cos(t*.94)),size];
+    const pose=[side*(2.09*(1-front)-.315+.35*sin(1.33*t+seed)),pitch+.29*cos(1.29*t)+burn*.73,side*(.29*sin(t+seed)-2.45*(1-front)-burn*1.25),side];
+    const heat=.35+.49*exp(-((t-5.03)**2)*2.37)+.11*sin(9.3*t);
+    const seen=mask(t,b,place,pose,[side,heat,-.69+1.35*burn,0],[0,0,0,0],front*(1-smooth((t-9.49)/1.18)),focus,burn>.006);
+    if(!seen)return;
+    c.save();c.globalCompositeOperation='lighter';
+    for(const u of [-.022,.299]){
+      const [px,py,L]=landmark(place,pose,focus,u,.064,u<0?.248:.168);
+      c.globalAlpha=seen*heat*.69*smooth((.72-burn)*5);gas(px,py,L*.231,'#ffb030a0','#ff781116');
+    }
+    c.restore();
+  }
   return (t,b)=>{
     const X=w*(.5+side*(.287+.028*(1-smooth((w/h-.49)/.51)))),Y=h*.688;
     const rise=1-Math.exp(-Math.max(0,t-.32)*.477);
-    if(storm)storm(t,b);else fallback(t,X,Y,rise);
+    if(storm){storm(t,b);ruins(t,b,X,Y,rise);}else fallback(t,X,Y,rise);
     // Dust catches the leading pulse. Cooler flakes flutter into the frame later.
     const wave=scale*(1-Math.exp(-Math.max(0,t-.32)*.68))*1.4;
     for(const o of ash){
@@ -223,4 +353,9 @@ ArmoryNature('fallout',({w,h,ctx:c,gl,atmosphere,random:r,smooth})=>{
       if(!cold&&o.size>1.5)gas(xx,yy,9*o.size,'#f96f0955','#e4430b0b');
     }
   };
+},({atmosphere,actor})=>{
+  atmosphere(stormSky);
+  actor(...towerSurface);
+  actor(...maskSurface);
 });
+}

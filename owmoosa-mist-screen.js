@@ -1,11 +1,7 @@
 // XXX · 안개의 장막
 'use strict';
-ArmoryNature('mist',({w,h,ctx,gl,atmosphere,random:r,smooth})=>{
-  const {PI,min,max,sin,cos,exp}=Math,unit=min(w,h);
-  const seed=r(.17,51),wind=sin(seed)<0?-1:1,phone=w<h*.85;
-  const volume=gl&&atmosphere(`
-    // Depth slices pass successively through the nave. Air in front of
-    // the opening is brighter than air sheltered by the stone.
+{
+const cloud=`
     float cloud(vec2 p,float z){
       vec2 q=p+z*vec2(-.66,.57);
       vec3 a=field(q);
@@ -14,6 +10,11 @@ ArmoryNature('mist',({w,h,ctx,gl,atmosphere,random:r,smooth})=>{
       vec3 d=field(q*12.61+.75*b.xz+1.6*c.zy);
       return .63*a.x+.39*b.z+.22*c.r+.128*d.y+.066*field(q*27.+d.xy+c.xz).z;
     }
+  `;
+const volumeSky=`
+    // Depth slices pass successively through the nave. Air in front of
+    // the opening is brighter than air sheltered by the stone.
+    ${cloud}
     // Recessed courses and fluted piers, in two receding ranks on each side.
     vec4 arch(vec2 p,float depth,float salt){
       float y=p.y;
@@ -120,8 +121,74 @@ ArmoryNature('mist',({w,h,ctx,gl,atmosphere,random:r,smooth})=>{
       alpha=mix(alpha,.998,roll);
       float edge=bell((dist-.069)*43.)*bell(v.y*3.91);
       colour+=vec3(.59,.74,1.)*edge*(.32+.42*pulse)*reveal;
-      gl_FragColor=vec4(colour,alpha);
-    }`,seed);
+      // The steel cuts a narrow channel through the vapour. Close this
+      // channel during the crossing, then bring the engraving back into focus.
+      float guard=bell((v.y+.304)*45.);
+      float width=.027+.082*guard+.015*bell((v.y-.008)*4.);
+      float steel=1.-smoothstep(width,width+.042,abs(v.x+.004*curl));
+      float glade=steel*(.8-.51*pulse)*smoothstep(-.562,-.451,v.y)*(1.-smoothstep(.28,.41,v.y));
+      gl_FragColor=vec4(colour,alpha)*(1.-glade);
+    }`;
+const raySurface=[`
+    void deform(inout vec3 p,inout mat3 R,inout float energy){
+      float x=abs(p.x),edge=max(0.,x-.063),side=sign(p.x);
+      float wave=motion.x-4.6*x+2.74*p.z;
+      float a=.67*sin(wave)*smoothstep(.04,.49,x);
+      float bend=.2*cos(wave)*smoothstep(.16,.49,x);
+      R=roll(side*a)*pitch(bend);
+      p.y+=edge*a*.76;
+      p.x-=side*edge*a*a*.34;
+      p.z+=edge*.09*sin(wave+1.);
+      float tail=smoothstep(.092,.315,-p.z);
+      p.x+=.066*tail*sin(motion.x*1.23+12.*p.z);
+      p.y+=.053*tail*cos(motion.x+10.*p.z);
+      p.y+=.013*max(0.,sin(motion.x*1.8))*smoothstep(.2,.31,p.z);
+      if(motes!=0){
+        float k=hash(point*528.5);
+        float u=fract(t*.72+k*17.);
+        p.z-=u*.31;
+        p.x+=u*(.17*k-.09+.057*sin(t+u*5.));
+        p.y-=u*u*(.31+.19*k);
+        energy=sin(u*3.14)*smoothstep(.71,1.,k)*smoothstep(.224,.43,x)*.44;
+        gl_PointSize=1.+k*2.3;
+      }
+    }`,`
+    vec3 sparks(){return vec3(.66,.88,1.);}
+    vec3 field(vec2 p){return noiseAt(p);}
+    ${cloud}
+    vec4 shade(){
+      float size=min(view.x,view.y);
+      vec2 q=(pos-view*.5)/size;
+      vec2 wind=vec2(-motion.y*t*.152+motion.z,t*.093);
+      vec3 roughAir=noiseAt((q*3.9+wind)*1.04);
+      float vapour=cloud(q*3.9+wind+roughAir.xz*.72,.2);
+      vec2 air=q*vec2(2.7,4.1)+wind*.54+vec2(0.,motion.z)+roughAir.yz*.68;
+      float veil=cloud(air,0.)+.41*vapour+.16*noiseAt(q*43.+wind).x;
+      float occlusion=smoothstep(-.27,.44,veil+.21*light.x-.125*light.y);
+      vec3 high=normalize(vec3(-motion.y,.87,.39));
+      float r=pow(rim,2.);
+      float gill=bell((abs(local.x)-.055)*63.)*smoothstep(.081,.22,local.z);
+      vec3 cool=vec3(.55,.78,.98);
+      vec3 c=pow(albedo,vec3(1.32))*(vec3(.24,.32,.41)+cool*sat(dot(N,high))*1.12);
+      vec3 eddy=noiseAt(pose.xy+local.xz*14.+vec2(.04*t,-.26*t));
+      c+=vec3(.47,.73,.84)*(.12+eddy.x*.28)*sat(dot(N,high));
+      c+=cool*(.88*spec(high,94.)+.51*spec(high,19.)+r*.62);
+      vec2 p=vec2(abs(local.x),local.z);
+      float trace=bell((p.y-.293+.39*p.x+.15*p.x*p.x+.009*sin(p.x*41.+t))*88.);
+      float line=bell((p.y-.195+.32*p.x+.023*sin(p.x*19.+1.6*t))*92.);
+      float ripples=smoothstep(.252,.43,noiseAt(p*161.).x+.095*sin(t*3.+p.x*57.));
+      float star=bell((p.y-.215+.63*p.x)*10.)*ripples;
+      c+=vec3(.53,.93,1.)*(.51*trace+.39*line+.25*gill+1.01*star+.11*rim)
+        *(.54+.56*light.y);
+      c=mix(c,vec3(.55,.639,.755)+.24*roughAir.y,.23*occlusion+.23*light.x);
+      float a=(1.-.872*occlusion+.378*light.y*occlusion)*(1.-.22*light.x);
+      a*=.83+.17*smoothstep(-.21,.06,.131-veil);
+      return vec4(c,a*swordGap(.033,.224,.131));
+    }`];
+ArmoryNature('mist',({w,h,actor,landmark,spatial,ctx,gl,atmosphere,random:r,smooth})=>{
+  const {PI,min,max,sin,cos,exp}=Math,unit=min(w,h);
+  const seed=r(.17,51),wind=sin(seed)<0?-1:1,phone=w<h*.85;
+  const volume=gl&&atmosphere(volumeSky,seed);
   // A stochastic bank of translucent wisps is also the canvas fallback.
   function sprite(size,stops){
     const c=document.createElement('canvas');c.width=c.height=size;
@@ -141,8 +208,42 @@ ArmoryNature('mist',({w,h,ctx,gl,atmosphere,random:r,smooth})=>{
     origin:i%2?-.147:.146,birth:r(.74,10.3),length:r(.36,.87),radius:r(.008,.015),tilt:r(-.023,.024)
   }));
   const lens=sprite(64,[[0,'#43546e88'],[.59,'#91a6bd51'],[.76,'#15293fa3'],[.92,'#ecf6ffe1'],[1,'#edffff00']]);
+  // Occlusion is evaluated in the same wind field as the eight layers
+  // of mist. The near animal breaches first, leaving a curl at each tip.
+  const ray=gl&&actor(...raySurface)('mist-manta');
+  spatial([[0,0],[.6,-wind*.22],[2.95,-wind*.38],[4.74,-wind*.19],[5.46,0],[6.65,wind*.31],[7.48,wind*.41],[9.6,-wind*.14],[12,0]]);
+  const focus=max(w,h)*1.57;
+  const pod=Array.from({length:phone?3:4},(_,i)=>({
+    phase:r(.0,6.28),y:r(.115,.21),speed:r(2.63,3.41),lead:i===0?0:r(-.6,.54)
+  }));
+  function passage(t,b){
+    if(!ray?.ready?.())return;
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    for(let k=pod.length-1;k>=0;k--){
+      const {phase,y,speed,lead}=pod[k];
+      const primary=k===0;
+      const u=(t-.29+lead)/10.48,bank=smooth((t-4.71)/1.36);
+      const opening=exp(-((t-3.53)**2)*.39)+exp(-((t-7.46)**2)*.45);
+      const leg=primary?.5+wind*((u-.5)*(phone?.64:.715)+(phone?.086:.097)*(2*bank-1)+.071*((u-.5)*2)**3):.5-wind*((u-.47)*1.61-.14*(k-2.1));
+      const df=primary?.053+.947*(1-opening):.67;
+      const top=primary?.36+.269*bank+.075*sin(7.21*u+phase*.39):y+.047*sin(t*.8+phase)+.123*(k-1);
+      const z=unit*(primary?.21-df*.69:-.57-.22*k);
+      const place=[w*leg,h*top,z,unit*(primary?(phone?.61:.746):.424-.043*k)];
+      const pose=[wind*(primary?.85-.34*opening+.16*sin(t):-.87),.49+.29*opening+.12*sin(2.2*t+phase),wind*(.39*sin(5.8*u+phase)+.24*(1-2*bank)),1];
+      const seen=primary?smooth(u*5)*smooth((1.07-u)*5)*(1-.83*sin(PI*bank)):.6*smooth(t-1.26*k)*smooth(10.6-t);
+      const wave=t*speed+phase;
+      const shown=ray(t,b,place,pose,[wave,wind,seed,0],[df,opening,0,0],seen,focus,primary);
+      if(!shown||!primary)continue;
+      for(const s of [-1,1]){
+        const lift=.67*sin(wave-4.6*.454+2.74*.132);
+        const [x,y,L]=landmark(place,pose,focus,s*(.454-.133*lift*lift),.081+.297*lift,.132+.035*sin(wave-1.72));
+        ctx.globalAlpha=shown*.23;ctx.drawImage(fog,x-L*.176,y-L*.093,L*.352,L*.186);
+        ctx.globalAlpha=shown*.39*opening;ctx.drawImage(dew,x-.022*L,y-.022*L,.044*L,.044*L);
+      }
+    }
+  }
   return (t,b)=>{
-    if(volume)volume(t,b);
+    if(volume){volume(t,b);passage(t,b);}
     else{
       const wash=ctx.createLinearGradient(0,0,0,h);
       wash.addColorStop(0,'#6477929a');wash.addColorStop(.52,'#abbbcb46');wash.addColorStop(1,'#475c78b2');
@@ -153,7 +254,7 @@ ArmoryNature('mist',({w,h,ctx,gl,atmosphere,random:r,smooth})=>{
       const life=(m.x+t*m.drift)%1;
       const x=w*(wind===1?life:1-life),y=h*m.y+unit*.126*sin(t*.71+m.phase);
       const size=m.z*unit*(1.1+.18*cos(t+m.phase));
-      ctx.globalAlpha=(volume?.077:.26)*smooth(t-1.+m.y)*sin(life*PI);
+      ctx.globalAlpha=(volume?.064:.26)*smooth(t-1.+m.y)*sin(life*PI);
       ctx.drawImage(fog,x-size*1.8,y-size*.64,size*3.6,size*1.28);
     }
     const H=b.height;
@@ -163,7 +264,7 @@ ArmoryNature('mist',({w,h,ctx,gl,atmosphere,random:r,smooth})=>{
       const x=b.x+H*(.045+.25*age*age)*cos(q);
       const y=b.y+H*(.279+.74*age-.096*sin(q));
       const radius=H*(.066+.137*age);
-      ctx.globalAlpha=sin(age*PI)*(.147+beat*.21)*smooth(t);
+      ctx.globalAlpha=sin(age*PI)*(.111+beat*.14)*smooth(t);
       ctx.drawImage(fog,x-radius,y-radius,radius*2,radius*2.31);
     }
     for(const p of drips){
@@ -189,4 +290,8 @@ ArmoryNature('mist',({w,h,ctx,gl,atmosphere,random:r,smooth})=>{
     ctx.drawImage(dew,b.x-.2*H,cross-.005*H,H*.4,.01*H);
     ctx.drawImage(fog,b.x-.125*H,cross-.125*H,.25*H,.25*H);
   };
+},({atmosphere,actor})=>{
+  atmosphere(volumeSky);
+  actor(...raySurface);
 });
+}

@@ -16,14 +16,19 @@ const ArmoryNature=(()=>{
   const slowScenes=new Set();
   let gl,triangle,lattice,attributes,scene,frame;
 
-  function program(vertex,fragment){
-    const key=vertex+'\n'+fragment;
-    if(programs.has(key)){
-      const cached=programs.get(key);
-      programs.delete(key);
-      programs.set(key,cached);
-      return cached;
+  // Link the selected sword's materials during the gesture. Defer blocking
+  // status checks until the actual draw. No model, audio or scene is created.
+  const prepared=new Map();
+  let pendingId;
+  function context(){
+    if(!gl){
+      base.width=base.height=1;
+      gl=base.getContext('webgl',{alpha:true,antialias:false,depth:true,premultipliedAlpha:true});
+      if(gl)attributes=gl.getParameter(gl.MAX_VERTEX_ATTRIBS);
     }
+    return gl&&!gl.isContextLost();
+  }
+  function link(vertex,fragment){
     const handle=gl.createProgram();
     for(const [type,source] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]){
       const part=gl.createShader(type);
@@ -33,6 +38,26 @@ const ArmoryNature=(()=>{
       gl.deleteShader(part);
     }
     gl.linkProgram(handle);
+    return handle;
+  }
+  function discardPending(){
+    for(const handle of prepared.values())gl.deleteProgram(handle);
+    prepared.clear();
+  }
+  function queue(vertex,fragment){
+    const key=vertex+'\n'+fragment;
+    if(!programs.has(key)&&!prepared.has(key))prepared.set(key,link(vertex,fragment));
+  }
+  function program(vertex,fragment){
+    const key=vertex+'\n'+fragment;
+    if(programs.has(key)){
+      const cached=programs.get(key);
+      programs.delete(key);
+      programs.set(key,cached);
+      return cached;
+    }
+    const handle=prepared.get(key)||link(vertex,fragment);
+    prepared.delete(key);
     if(!gl.getProgramParameter(handle,gl.LINK_STATUS)){
       const log=(gl.getAttachedShaders(handle)||[]).map(s=>gl.getShaderInfoLog(s)).filter(Boolean);
       console.warn('Armory material unavailable',gl.getProgramInfoLog(handle),...log);
@@ -99,9 +124,8 @@ const ArmoryNature=(()=>{
   }
   // A full-screen material in CSS pixels. The blade anchor follows the carousel
   // even if the user scrolls or selects a card before it has settled.
-  function atmosphere(fragment,seed,photo){
-    if(!gl)return null;
-    const p=program(`attribute vec2 corner;varying vec2 uv;
+  function skyProgram(fragment,compile){
+    return compile(`attribute vec2 corner;varying vec2 uv;
       void main(){uv=corner;gl_Position=vec4(corner*vec2(2.,-2.)+vec2(-1.,1.),0.,1.);}`,
       `precision highp float;
        varying vec2 uv;
@@ -115,6 +139,10 @@ const ArmoryNature=(()=>{
        }
        float bell(float x){return exp(-x*x);}
        `+fragment);
+  }
+  function atmosphere(fragment,seed,photo){
+    if(!gl)return null;
+    const p=skyProgram(fragment,program);
     if(!p)throw new Error('Atmosphere shader could not link');
     const loc=k=>gl.getUniformLocation(p,k);
     const size=loc('view'),t=loc('time'),b=loc('blade');
@@ -151,7 +179,7 @@ const ArmoryNature=(()=>{
 
   // One auxiliary pass for the large creatures and relics. Coordinates are
   // world-space pixels, positive Y up. Texture unit 3 holds the current atlas.
-  function actorPass(playback,deform,material){
+  function actorProgram(deform,material,compile){
     const vertex=`
     precision highp float;
     attribute vec3 point;
@@ -256,7 +284,10 @@ const ArmoryNature=(()=>{
       gl_FragColor=vec4(max(vec3(0.),c.rgb)*a,a);
     }
     `.replace('// MATERIAL',material);
-    const p=program(vertex,fragment);
+    return compile(vertex,fragment);
+  }
+  function actorPass(playback,deform,material){
+    const p=actorProgram(deform,material,program);
     if(!p||location.protocol==='file:')return ()=>()=>{};
     const {w,h}=playback;
     const attr=['point','mapUV','normal','tangent'].map(k=>gl.getAttribLocation(p,k));
@@ -394,10 +425,8 @@ const ArmoryNature=(()=>{
     const ratio=Math.min(dpr,economize?1.4:2,Math.sqrt((economize?920000:1560000)/(w*h)));
     front.width=Math.round(w*ratio);front.height=Math.round(h*ratio);
     ctx.setTransform(front.width/w,0,0,front.height/h,0,0);
-    if(!gl){
-      gl=base.getContext('webgl',{alpha:true,antialias:false,depth:true,premultipliedAlpha:true});
-      if(gl)attributes=gl.getParameter(gl.MAX_VERTEX_ATTRIBS);
-    }
+    context();
+    if(pendingId!==id&&prepared.size)discardPending();
     // A late texture may refresh a reduced-motion still, never a later playback.
     const playback={id,w,h,img,measure,samples:0,total:0};
     function invalidate(){if(scene===playback)scene.still=false;}
@@ -429,13 +458,31 @@ const ArmoryNature=(()=>{
   }
   base.addEventListener('webglcontextlost',event=>{
     event.preventDefault();stop();
-    programs.clear();triangle=lattice=null;
+    prepared.clear();programs.clear();triangle=lattice=null;
   });
   base.addEventListener('webglcontextrestored',()=>{gl=null;});
   document.addEventListener('armory:clear-effect',stop);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
   window.addEventListener('resize',stop);
-  window.addEventListener('pagehide',stop);
+  window.addEventListener('pagehide',()=>{stop();discardPending();});
   reduce.addEventListener('change',stop);
-  return (id,setup)=>document.addEventListener('armory:'+id,event=>play(id,setup,event.detail));
+  const materials=new Map();
+  function register(id,setup,prepare){
+    if(prepare)materials.set(id,prepare);
+    document.addEventListener('armory:'+id,event=>play(id,setup,event.detail));
+  }
+  register.prepare=id=>{
+    if(scene||document.hidden||!materials.has(id)||!context())return;
+    // A cancelled double tap may never draw. Hold at most one pending set.
+    if(prepared.size&&id===pendingId)return;
+    discardPending();
+    pendingId=id;
+    materials.get(id)({
+      program:queue,
+      atmosphere:fragment=>skyProgram(fragment,queue),
+      actor:(deform,material)=>actorProgram(deform,material,queue)
+    });
+    if(prepared.size)gl.flush();
+  };
+  return register;
 })();
