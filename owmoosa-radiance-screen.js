@@ -1,6 +1,6 @@
 // XVII · 여명의 성약
 'use strict';
-ArmoryNature('radiance',({w,h,ctx,gl,program,quad,noise,buffer,random:r,smooth})=>{
+ArmoryNature('radiance',({w,h,actor,landmark,spatial,ctx,gl,program,quad,noise,buffer,random:r,smooth})=>{
   const {sin,cos,abs,min,max,PI,hypot,exp}=Math,tau=2*PI,short=min(w,h);
   const seed=r(1,96),sun=r(-.28,.28),span=min(w*.441,h*.83);
   const focus=max(w,h)*1.31, bell=x=>exp(-x*x);
@@ -267,11 +267,129 @@ ArmoryNature('radiance',({w,h,ctx,gl,program,quad,noise,buffer,random:r,smooth})
     ctx.globalAlpha=min(1,max(0,alpha));
     ctx.drawImage(shine,x-rad,y-ry,rad*2,ry*2);
   }
+  // Two carved attendants emerge through broken sunlight. The front flock
+  // takes off from the altar in succession, independent from the great wings.
+  const sunSide=sun<0?-1:1;
+  const procession=gl&&actor(`
+    void deform(inout vec3 p,inout mat3 R,inout float energy){
+      if(motion.w<.5){
+        // The bowed heads move very slightly, like waking stone.
+        float neck=smoothstep(.255,.329,p.y)*(1.-smoothstep(.084,.128,abs(p.x)));
+        R=pitch(neck*(.14*motion.x-.23*motion.y));
+        vec3 hinge=vec3(0.,.287,.018);
+        p=hinge+R*(p-hinge);
+      }else{
+        float d=abs(p.x),side=sign(p.x);
+        float joint=smoothstep(.069,.128,d)*smoothstep(-.193,-.076,p.y);
+        float lift=motion.x-.93*max(.0,d-.182)+p.z*.39;
+        float elbow=(.54*sin(lift)-.385)*joint;
+        float wrist=smoothstep(.184,.39,d)*sin(lift-1.05)*.36;
+        vec3 h=vec3(.082*side,.013,0.);
+        mat3 A=roll(wrist*side);
+        vec3 k=vec3(.227*side,.092,.0);
+        p=k+A*(p-k);
+        R=roll(side*elbow)*pitch(joint*.15*cos(lift));
+        p=h+R*(p-h);R=R*A;
+        p.z+=.05*joint*cos(lift);
+        p.y+=.013*cos(motion.x);
+      }
+      float u=hash(point);
+      energy=u;
+      if(motes==1){
+        p.y+=motion.z*(.12+.61*u);
+        p.xz+=motion.z*(.03+.14*u)*vec2(sin(u*131.),cos(u*131.));
+        gl_PointSize=.75+2.4*u;
+        energy*=.16*motion.z;
+      }
+    }`,`
+    vec3 sparks(){return vec3(1.,.77,.34);}
+    vec4 shade(){
+      vec3 L=normalize(vec3(-light.x,.84,.39));
+      float marble=1.-motion.w;
+      float d=sat(dot(L,N)*.7+.34);
+      float gilded=smoothstep(.15,.34,albedo.r-albedo.b);
+      vec3 o=albedo*albedo*.68+.32*albedo;
+      vec3 c=o*mix(vec3(.31,.219,.154),vec3(1.4,1.24,1.08),d);
+      c+=o*vec3(1.,.8,.43)*(.7*rim*rim+.21*spec(L,18.));
+      c+=vec3(1.,.91,.56)*spec(L,114.)*(gilded+1.24-rough);
+      c+=vec3(1.,.87,.59)*motion.w*(.29*sat(.74-dot(L,N))+.1)*(1.-smoothstep(.02,.14,-local.y));
+      float value=noiseAt(local.xy*8.+local.z*12.).r;
+      float ray=noiseAt(vec2(27.*(local.x+.22*light.x*local.y)-1.05*t,light.w)).b;
+      float u=local.y+.51-light.y+(.22*value+.15*ray)*marble;
+      c+=vec3(1.,.73,.27)*marble*(bell(13.*u)*.88+light.z*(.17+.84*ray*ray));
+      float alpha=smoothstep(-.11,.104,u);
+      alpha*=mix(1.,smoothstep(-.485,-.29,local.y),marble);
+      float fog=smoothstep(.14,.44,-world.z/focus);
+      c=mix(c,vec3(.83,.628,.354),.43*fog);
+      return vec4(c,alpha*swordGap(.035,.22,.113));
+    }`);
+  const statue=procession&&procession('radiance-seraph'),dove=procession&&procession('radiance-dove');
+  const choirs=[[-1,r(.1,.34),r(.53,.77)],[1,r(.1,.34),r(.5,.78)]];
+  const birds=Array.from({length:7},(_,i)=>({
+    side:(i%2?1:-1)*sunSide,launch:[1.3,1.71,2.24,4.06,5.18,6.29,7.19][i]+r(-.16,.14),
+    span:r(3.12,4.26),size:(i===3||i===6)?.26:r(.126,.188),
+    flap:r(15,20),bank:r(.17,.32),phase:r(0,tau)
+  }));
+  spatial([[0,0],[.85,.19*sunSide],[2.05,-.29*sunSide],[3.7,.32*sunSide],
+    [5.5,-.18*sunSide],[6.47,.318*sunSide],[8.92,-.28*sunSide],[10.24,.056*sunSide],[12,0]]);
+  function blessing(t,b){
+    if(!statue)return;
+    const narrow=w<.95*h;
+    for(const [side,lag,tilt] of choirs){
+      const age=t-lag-(side===sunSide?.54:1.17);
+      const rise=smooth(age/2.08),out=smooth((t-8.55-.44*side*sunSide)/2.31);
+      if(rise<=0||out>=1)continue;
+      const swell=.81*bell((t-2.76)*2)+bell((t-9)*1.84);
+      const size=min(h*.63,w*.744);
+      const reach=min(w*(narrow?.309:.298),.65*h);
+      const x=b.x+side*reach*(1.04-.05*rise),y=.647*h+size*((1-rise)*.27-.099*out+.011*cos(t*1.45+lag));
+      const at=[x,y,-.036*short,size];
+      const rot=[-side*(tilt+.092*(1-rise)),.031,-side*.016,-side];
+      const opacity=statue(t,b,at,rot,[rise,smooth((t-5.22)/2.34),out,0],
+        [side,1.2*(1-rise)+1.22*out-.12,swell,lag],.986*smooth(4*rise)*smooth(4*(1-out)),focus,out>.06);
+      if(!opacity)continue;
+      const [X,Y,L]=landmark(at,rot,focus,0,.383,.056);
+      const light=opacity*smooth((rise-.58)*3.1)*(1-out);
+      glow(X,Y,L*.27,light*(.108+swell*.07));
+      // Broken gold leaf in the aureoles reflects the great wing above it.
+      ctx.save();ctx.translate(X,Y);ctx.scale(.84,1);
+      for(let i=0;i<2;i++){
+        ctx.strokeStyle=i?'#ffefd1':'#fce294';
+        ctx.lineWidth=i?.78:1.46;
+        ctx.globalAlpha=light*(.54+.27*swell);
+        ctx.beginPath();ctx.arc(0,0,(.112+.012*i)*L,0,tau);ctx.stroke();
+      }
+      for(let i=0;i<56;i++){
+        const a=i*tau/56+side*.098*t;
+        const len=(.132+(i%7?.009:.031))*L;
+        ctx.globalAlpha=light*(.24+.56*max(0,cos(3*a+t*1.61)));
+        ctx.beginPath();ctx.moveTo(.124*L*cos(a),.124*L*sin(a));
+        ctx.lineTo(len*cos(a),len*sin(a));ctx.stroke();
+      }
+      ctx.restore();
+      const [px,py]=landmark(at,rot,focus,0,.237,.185);
+      glow(px,py,.114*L,light*(.57+swell*.58));
+      glow(px,py,.18*L,light*swell,.005*L);
+    }
+    const path=min(h,w*.97);
+    for(const bird of birds){
+      const u=(t-bird.launch)/bird.span;if(u<0||u>=1)continue;
+      const a=bird.phase+u*PI*1.53,m=bird.side;
+      const x=b.x+m*w*(.079+.421*u+.061*sin(a));
+      const y=h*(.926-1.09*u+.053*sin(a-.54));
+      const Z=(u*.58-.21)*focus;
+      const at=[x,y,Z,bird.size*path];
+      const pose=[m*(.49+.41*cos(a)),.26+.18*cos(t*2+bird.phase),m*bird.bank*sin(a),1];
+      dove(t,b,at,pose,[bird.phase+u*bird.span*bird.flap,0,0,1],
+        [m,-.3,1,bird.phase],smooth(6*u)*smooth(6*(1-u)),focus);
+    }
+  }
   return (t,b)=>{
     const H=b.height,x=b.x,y=b.y+.219*H;
     pose(t,x,y);
     (render||featherFallback)(t,x,y,H);
     ctx.globalCompositeOperation='lighter';
+    blessing(t,b);
     for(const m of motes){
       if(t<m.start)continue;
       const f=(t-m.start)%m.life/m.life,a=m.phase+f*tau;

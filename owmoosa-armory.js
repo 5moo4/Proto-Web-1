@@ -248,7 +248,9 @@ async function loadArmoryRelic(gl,name,unit,valid,shared){
   // Keep the version in the URL specific to each independently loaded effect.
   const effectVersions={frost:36,flame:37,lightning:37,tempest:37,venom:37,
     soul:38,shadow:38,gravity:38,magnet:38,resonance:38,
-    tide:39,earth:39,sand:39,forest:39,bloom:39};
+    tide:39,earth:39,sand:39,forest:39,bloom:39,
+    rune:40,radiance:40,beast:40,rose:40,blood:40,
+    crystal:40,swarm:40,astral:40,scripture:40,bone:40};
   // The shared renderer runs first. Cache one registration per sword.
   function loadEffect(id){
     if(scripts.has(id))return scripts.get(id);
@@ -416,7 +418,8 @@ async function loadArmoryRelic(gl,name,unit,valid,shared){
   const highlights={
     frost:2.03,lightning:1.3,gravity:1.36,magnet:4.87,
     tide:2.49,earth:3.13,sand:3.87,forest:3.27,bloom:3.56,
-    beast:2.61,crystal:.46,
+    rune:4.18,radiance:2.34,beast:3.26,rose:6.14,blood:5.14,
+    crystal:4.3,swarm:3.64,astral:3.48,scripture:5.03,bone:3.44,
     rift:2.88,chronos:4.6,solar:5.27,mirror:6.93,dragon:2.37,colossus:2.22,
     void:1.09,magma:1.37,beam:3.42
   };

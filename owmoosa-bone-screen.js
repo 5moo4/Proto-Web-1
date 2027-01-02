@@ -1,6 +1,6 @@
 // XXV · 백골의 왕좌
 'use strict';
-ArmoryNature('bone',({w,h,gl,ctx,random,smooth,program,quad,noise,buffer})=>{
+ArmoryNature('bone',({w,h,actor,landmark,spatial,gl,ctx,random,smooth,program,quad,noise,buffer})=>{
   const {sin,cos,PI,min,exp}=Math;
   const S=min(w,h),narrow=w<h*.89,tau=PI*2,seed=random(0,53),first=Math.random()>.5?1:-1;
   const pulse=x=>exp(-x*x);
@@ -311,6 +311,7 @@ ArmoryNature('bone',({w,h,gl,ctx,random,smooth,program,quad,noise,buffer})=>{
       begin(t){
         gl.disable(gl.DEPTH_TEST);gl.useProgram(sky);gl.uniform1f(time,t);quad(sky);
         gl.enable(gl.DEPTH_TEST);gl.useProgram(rib);gl.bindBuffer(gl.ARRAY_BUFFER,vb);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);
         gl.enableVertexAttribArray(joint);gl.vertexAttribPointer(joint,2,gl.FLOAT,false,0,0);
       },
       grow(r,k){
@@ -388,6 +389,117 @@ ArmoryNature('bone',({w,h,gl,ctx,random,smooth,program,quad,noise,buffer})=>{
     if(a<.004)return;
     ctx.globalAlpha=min(1,a);ctx.drawImage(image,x-r,y-ry,r*2,ry*2);
   }
+  // The helm stays with the head as each guard kneels. Rotate the lower
+  // jaw separately, leaving the neck and shoulder plate on the breastbone.
+  const sovereign=gl&&actor(`
+    void deform(inout vec3 p,inout mat3 R,inout float energy){
+      float royal=motion.x;
+      float chin=mix(.0,.072,royal);
+      float mandible=(1.-smoothstep(chin-.02,chin+.017,p.y))*smoothstep(.092,.183,p.z);
+      float neck=mix(-.115,.008,royal);
+      float skull=smoothstep(neck-.033,neck+.074,p.y);
+      vec3 joint=vec3(0.,chin+.028,.104);
+      mat3 jaw=pitch(mandible*motion.w*skull);
+      p=jaw*(p-joint)+joint;
+      mat3 head=yaw(skull*motion.y)*pitch(skull*motion.z);
+      joint=vec3(0.,neck,.017);
+      p=head*(p-joint)+joint;R=head*jaw;
+      if(motes!=0){
+        float n=hash(point),age=clamp((light.w-point.y+n*.17)*1.69,0.,1.);
+        p+=age*vec3(.34*sin(86.*n+age*4.),.19+.54*fract(113.26*n),.34*cos(43.*n));
+        gl_PointSize=1.22+fract(n*61.)*3.41;
+        energy=sin(age*3.14159)*step(.959,n)*.84;
+      }
+    }`,`
+    vec3 sparks(){return vec3(.246,.93,.763);}
+    vec4 shade(){
+      float royal=motion.x,side=light.x,wake=light.y;
+      vec3 sun=normalize(vec3(-side,.85,.61)),lamp=normalize(vec3(-side,-.5,.27));
+      vec3 jade=vec3(.218,.99,.803),mist=vec3(.26,.464,.56);
+      float bone=smoothstep(.316,.72,albedo.g);
+      float recess=1.-smoothstep(.08,.371,albedo.r);
+      float metal=smoothstep(.036,.196,albedo.r-albedo.b)*(1.-bone);
+      float n=dot(N,sun);
+      vec2 gap=local.xy-mix(vec2(-.005,.125),vec2(.009,.185),royal);
+      gap.x=abs(gap.x)-mix(.074,.056,royal);
+      float socket=bell(length(gap*vec2(29.,35.)))*smoothstep(.09,.149,local.z);
+      float cut=local.y-light.w+.146*noiseAt(local.xy*16.+vec2(0.,t*.39)).x+.036*noiseAt(local.xy*57.).y;
+      float fog=smoothstep(-.434,-.164,local.y+noiseAt(local.xy*8.+t*.35).g*.19);
+      vec3 c=albedo*vec3(.92,.925,.853)*(.24+.73*max(.0,n)+.19*bone);
+      c+=mist*(.135+.33*max(.0,-n))*rim;
+      c+=vec3(.75,.87,1.)*(.27*spec(sun,31.)+.52*spec(sun,115.))*(1.-.72*bone);
+      c+=vec3(1.,.65,.21)*metal*(.24+.71*spec(sun,51.));
+      c+=jade*wake*((.14+.41*rim)*max(0.,dot(N,lamp))+.37*spec(lamp,49.)+socket*(.59+.81*recess));
+      c+=jade*(.84*bell(cut*21.)+.22*(1.-fog)*wake);
+      c+=jade*royal*light.z*bell(length((local.xy-vec2(.014,.318))*vec2(60.,52.)));
+      return vec4(c,smoothstep(-.066,.112,cut)*fog*swordGap(.043,.213,.124));
+    }`);
+  const crown=sovereign&&sovereign('bone-king');
+  const watch=sovereign&&sovereign('bone-guard');
+  const procession=[
+    [first,false,random(.46,.66),1.78,.377,.821,.36],
+    [-first,false,random(1.12,1.39),2.57,.24,.59,.47],
+    [first,true,random(1.45,1.73),3.46,.251,.491,.838],
+    [-first,false,random(2.39,2.79),4.63,.414,.858,.304]
+  ];
+  spatial([[0,0],[.46,first*.31],[1.74,first*.42],[2.5,-first*.27],[3.43,first*.31],[4.58,-first*.42],
+    [6.39,first*.23],[7.03,-first*.24],[8.98,first*.29],[10.36,-first*.31],[12,0]]);
+  function coronation(t,b){
+    if(!crown||!watch)return;
+    const focal=Math.max(w,h)*1.56;
+    const cry=pulse((t-6.34)*3.4)+.74*pulse((t-8.96)*3.64);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    for(const [side,royal,birth,bell,offset,target,length] of procession){
+      const age=t-birth;
+      if(age<=0)continue;
+      const k=royal?1:0;
+      const enter=smooth(age/(1.83+.49*k)),death=smooth((t-8.93+(royal?-.29:offset*1.35))/2.16);
+      const awaken=smooth((t-bell+.64)/.89);
+      const bow=royal?.13*sin(1.83*t+seed):pulse((t-4.61-.52*offset)*1.47)+.62*cry;
+      const mood=sin(t*1.45+offset*8.+seed);
+      const shineAt=pulse((t-bell)*4.1)+cry*.47;
+      const wake=smooth((t-bell+.22)/.236)*(.71+.117*mood+.45*shineAt)*(1-death);
+      const size=royal?min(w*.525,h*length):min(w*length,h*(length+.09));
+      const depth=royal?.02:.079;
+      const x=w*(.5+side*(offset+.07*(1-enter)+.011*mood));
+      const y=h*target+size*(.45*(1-enter)+.024*cos(t*1.48+seed)+.064*bow+.32*death);
+      const at=[x,y,size*(depth+.018*mood),size];
+      const pose=[-side*(.38-.116*k+.067*mood),.069*(1-enter),side*(.12*(1-enter)+.034*mood),1];
+      const yaw=side*(.05+.146*mood-.116*cry);
+      const pitch=.38*(1-awaken)+.072+.182*bow-.203*cry*k;
+      const jaw=.036+.202*cry*k+.074*shineAt+.016*cos(t*3.77+offset);
+      const cut=Math.max(.586-1.32*smooth(age/2.11),-.614+1.314*death);
+      const opacity=enter**.45*smooth((1-death)*3);
+      const visible=(royal?crown:watch)(t,b,at,pose,[k,yaw,pitch,jaw],[side,wake,shineAt,cut],
+        opacity,focal,age<2.02||death>0);
+      if(!visible)continue;
+      const neck=royal?.008:-.115;
+      function anchored(ax,ay,az){
+        const u=ay-neck,v=az-.017,z=u*sin(pitch)+v*cos(pitch);
+        return landmark(at,pose,focal,ax*cos(yaw)+z*sin(yaw),neck+u*cos(pitch)-v*sin(pitch),.017+z*cos(yaw)-ax*sin(yaw));
+      }
+      ctx.save();ctx.globalCompositeOperation='lighter';
+      const a=visible*wake*smooth((.176-cut)*6);
+      if(royal){
+        const [px,py,m]=anchored(.013,.315,.171);
+        shine(fog,px,py,m*.23,a*.32);
+        shine(star,px,py,m*.051,a*(.16+.71*shineAt));
+        shine(star,px,py,m*.241,a*shineAt,m*.0031);
+      }
+      for(const s of [-1,1]){
+        const [px,py,m]=royal?anchored(.009+s*.056,.185,.174):anchored(-.005+s*.074,.125,.188);
+        shine(fog,px,py,m*.156,a*.67);
+        shine(star,px,py,m*.044,a*.78);
+        shine(star,px,py,m*.018,a*(.71+.36*shineAt));
+        shine(star,px,py,m*.109,a*(.26+.57*shineAt),m*.0027);
+      }
+      for(let i=0;i<5;i++){
+        const q=t*.79+seed+i*2.13;
+        shine(fog,x+size*.24*sin(q),y+size*(.34+.054*cos(2.19*q)),size*(.24+.071*sin(q)),visible*.48,size*.139);
+      }
+      ctx.restore();
+    }
+  }
   return (t,b)=>{
     draw.begin(t);
     for(const r of ribs){
@@ -396,6 +508,7 @@ ArmoryNature('bone',({w,h,gl,ctx,random,smooth,program,quad,noise,buffer})=>{
     }
     draw.faces();
     for(const g of guards){
+      if(watch?.ready?.())continue;
       const k=smooth((t-g.birth)/g.lift)*smooth((g.fall+1.94-t)/1.94);
       if(k<=0)continue;
       const a=g.phase+t*1.37,r=g.size;
@@ -414,6 +527,7 @@ ArmoryNature('bone',({w,h,gl,ctx,random,smooth,program,quad,noise,buffer})=>{
       }
       ctx.restore();
     }
+    coronation(t,b);
     ctx.globalCompositeOperation='lighter';
     for(const p of air){
       const age=t-p.birth;if(age<0||age>p.life)continue;

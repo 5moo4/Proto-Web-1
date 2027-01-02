@@ -134,6 +134,21 @@ const ArmoryNature=(()=>{
       quad(p);
     };
   }
+  // Mirror the actor vertex transform for point lights, contacts and trails.
+  // Local rig landmarks stay attached when the figure banks or crosses the screen.
+  function landmark(at,pose,focus,x,y,z){
+    const [pan,tilt,bank,flip]=pose,{cos,sin}=Math;
+    x*=flip;
+    const u=x*cos(pan)+z*sin(pan),v=z*cos(pan)-x*sin(pan);
+    const up=y*cos(tilt)-v*sin(tilt);
+    const depth=focus-at[2]-at[3]*(y*sin(tilt)+v*cos(tilt));
+    const scale=at[3]/depth;
+    const dx=at[0]-innerWidth*.5,dy=at[1]-innerHeight*.5;
+    const d=(focus-at[2])/depth;
+    return [innerWidth*.5+dx*d+focus*scale*(u*cos(bank)-up*sin(bank)),
+            innerHeight*.5+dy*d-focus*scale*(u*sin(bank)+up*cos(bank)),scale*focus];
+  }
+
   // One auxiliary pass for the large creatures and relics. Coordinates are
   // world-space pixels, positive Y up. Texture unit 3 holds the current atlas.
   function actorPass(playback,deform,material){
@@ -250,8 +265,12 @@ const ArmoryNature=(()=>{
     gl.useProgram(p);
     gl.uniform2f(u.view,w,h);
     gl.uniform2f(u.pixel,w/gl.drawingBufferWidth,h/gl.drawingBufferHeight);
-    gl.uniform1i(u.lattice,0);gl.uniform1i(u.atlas,3);
-    gl.activeTexture(gl.TEXTURE0);noise();
+    // Keep unit 0 free for the blood surface's density texture.
+    gl.uniform1i(u.lattice,4);gl.uniform1i(u.atlas,3);
+    // On the scribe's desk the bound folios and the loose leaves share their ink.
+    const page=gl.getUniformLocation(p,'manuscript');
+    if(page!==null)gl.uniform1i(page,1);
+    gl.activeTexture(gl.TEXTURE4);noise();gl.activeTexture(gl.TEXTURE0);
     return name=>{
       let mesh,arrival=0;
       const current=()=>scene===playback&&scene.gpu;
@@ -261,7 +280,7 @@ const ArmoryNature=(()=>{
         arrival=(performance.now()-playback.start)/1000;
         playback.still=false;
       }).catch(()=>{/* The environment continues without the optional figure. */});
-      return (t,b,at,pose,motion,light,opacity,focal,scatter=false)=>{
+      const render=(t,b,at,pose,motion,light,opacity,focal,scatter=false)=>{
         if(!mesh||opacity<=.001)return;
         // Blend in a late arrival without stalling the water, wind or SFX.
         const fade=opacity*(reduce.matches?1:smooth((t-arrival)/.58));
@@ -290,6 +309,8 @@ const ArmoryNature=(()=>{
         gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);
         return fade;
       };
+      render.ready=()=>!!mesh;
+      return render;
     };
   }
   function release(){
@@ -382,7 +403,7 @@ const ArmoryNature=(()=>{
     function invalidate(){if(scene===playback)scene.still=false;}
     let pan;
     const args={w,h,img,ctx,gl:null,random,smooth,program,buffer,texture,framebuffer,noise,quad,invalidate,
-      actor:(deform,material)=>actorPass(playback,deform,material),
+      landmark,actor:(deform,material)=>actorPass(playback,deform,material),
       spatial:keys=>{pan=keys;},
       cardSampler:()=>cardSampler(img,invalidate)};
     let render;

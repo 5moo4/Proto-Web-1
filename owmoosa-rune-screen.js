@@ -1,6 +1,6 @@
 // XVI · 태고의 회로
 'use strict';
-ArmoryNature('rune',({w,h,ctx,gl,random:r,smooth,program,buffer,texture,noise,quad})=>{
+ArmoryNature('rune',({w,h,actor,landmark,spatial,ctx,gl,random:r,smooth,program,buffer,texture,noise,quad})=>{
   const {min,max,PI,cos,sin,exp,abs}=Math, tau=2*PI, S=min(w,h);
   const phase=r(0,tau),hand=Math.random()<.5?-1:1,focus=max(w,h)*1.24;
   const R=min(w*.428,h*.417), bell=x=>exp(-x*x);
@@ -261,6 +261,108 @@ ArmoryNature('rune',({w,h,ctx,gl,random:r,smooth,program,buffer,texture,noise,qu
     return {angle,path,birth:r(.06,1.95)+start*.78,period:r(2.1,4.3),speed:r(.7,1.48)};
   });
   const motes=Array.from({length:w<650?210:440},()=>({x:r(-.58,.58),y:r(-.56,.67),offset:r(0,6),size:r(.36,1.42),speed:r(.012,.049)}));
+  // Articulated palms draw power out of the outer dial. Bend the distal
+  // phalanges first, leaving each brass hinge on its original pivot.
+  const arm=gl&&actor(`
+    void deform(inout vec3 p,inout mat3 R,inout float energy){
+      float thumb=step(.168,p.x-.048*p.y);
+      float joint=.081-.37*max(-p.x-.046,0.)-.11*max(p.x,0.);
+      float curl=(.52+.48*cos(motion.x+p.x*8.6))*motion.y;
+      if(thumb<.5){
+        for(int i=2;i>=0;i--){
+          float y=joint+float(i)*(.134-.126*abs(p.x));
+          mat3 A=pitch(smoothstep(y-.027,y+.023,p.y)*curl*(.65-.092*float(i)));
+          vec3 center=vec3(p.x,y,-.051+.16*max(-p.x,.0));
+          p=center+A*(p-center);R=A*R;
+        }
+      }else{
+        float k=smoothstep(.173,.27,p.x)*motion.y;
+        mat3 A=yaw(-.57*k)*roll(.42*k);
+        p=vec3(.16,-.074,.036)+A*(p-vec3(.16,-.074,.036));R=A;
+      }
+      float j=smoothstep(-.379,-.281,p.y);
+      mat3 A=pitch(.13*j*sin(motion.x*.51));
+      p=A*(p+vec3(0.,.31,0.))-vec3(0.,.31,0.);R=A*R;
+      float u=hash(point);
+      energy=u;
+      if(motes==1){
+        float fly=motion.z*(.1+u);
+        p.y+=fly*(.35+.28*u);
+        p.xz+=fly*vec2(cos(u*51.),sin(u*51.))*.25;
+        gl_PointSize=1.+u*u*2.6;
+        energy*=.16*motion.z;
+      }
+    }`,`
+    vec3 sparks(){return vec3(.06,.94,.85);}
+    vec4 shade(){
+      vec3 a=normalize(vec3(-light.x*.7,.53,.52));
+      float n=dot(a,N);
+      vec3 r=reflect(-V,N);
+      float stripe=bell((r.y-.62+.13*r.x)*15.)+.42*bell((r.y+.45-.22*r.z)*26.);
+      float stone=smoothstep(.012,.14,albedo.g-albedo.r)*smoothstep(.036,.18,local.z+.08);
+      float gem=length((local.xy-vec2(-.018,-.118))*vec2(1.,.97));
+      vec3 cold=vec3(.073,.95,.88);
+      float cut=bell(55.*(local.y+.34-fract(.48*t+.21*light.x)*.91));
+      vec3 metal=albedo*vec3(1.2,1.01,.83)*(.32+.91*max(n,0.));
+      metal+=vec3(1.,.81,.54)*(.88*spec(a,37.)+.81*stripe)*(1.-.54*rough);
+      metal+=cold*(.116*rim+.72*rim*rim*max(n,0.)+.112*cut+spec(normalize(vec3(light.x,.12,-.7)),25.));
+      metal+=cold*light.y*(stone*(.64+1.25*cut)+bell(gem*17.)+.32*bell((gem-.07)*154.));
+      float edge=local.y+.42+.22*noiseAt(local.xy*19.).r-motion.w;
+      float rise=smoothstep(-.031,.041,edge);
+      metal+=cold*bell(edge*49.)*1.6;
+      return vec4(metal,rise*swordGap(.036,.218,.114));
+    }`)('rune-hand');
+  const contacts=[[-1,r(.16,.48),r(.0,.16)],[1,r(.16,.48),r(.0,.16)]];
+  const chargeAt=(t,d)=>bell((t-d)*4.9);
+  spatial([[0,0],[.61,.21*hand],[2.67,-.32*hand],[3.9,.14*hand],[4.8,.32*hand],
+    [6.86,-.29*hand],[7.8,.12*hand],[9.02,.24*hand],[9.61,0],[12,0]]);
+  function conduct(t,b,cx,cy){
+    if(!arm)return;
+    // The dials pass behind the wrists. The thread follows the moving jewel.
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    for(const [side,lag,turn] of contacts){
+      const time=t-lag-(hand===side?.8:.1);
+      const enter=smooth((time-.33)/1.97),leave=smooth((time-8.2)/2.15);
+      if(enter<=0||leave>=1)continue;
+      const swing=sin(time*1.63+phase+side);
+      const hit=chargeAt(t,2.7)+chargeAt(t,4.76)+chargeAt(t,6.91)+chargeAt(t,9.01);
+      const k=.58+hit*.48+.22*swing;
+      const span=min(.478*h,.464*w);
+      const reach=min(.321*w,.601*h)+span*((1-enter)*.31+leave*.25+.042*swing-.043*hit);
+      const y=cy+span*(.29+.092*cos(.96*time+side)+(1-enter)*1.13+.74*leave);
+      const at=[cx+side*reach,y,.061*S,span];
+      const pose=[-side*(.43+turn+.26*swing),-.25+.16*cos(time),side*(.36+.16*swing),-side];
+      const fade=arm(t,b,at,pose,[time*2.54,.38+.46*(1-hit)+.24*cos(time*2.),leave,1.06*(1-enter)+1.08*leave-.21],
+        [side,k,0,0],smooth(enter*4)*smooth((1-leave)*2.1),focus,leave>.05);
+      if(!fade)continue;
+      const wrist=.13*sin(time*2.54*.51);
+      const [px,py]=landmark(at,pose,focus,-.018,
+        -.31+.192*cos(wrist)-.105*sin(wrist),.192*sin(wrist)+.105*cos(wrist));
+      const x=px-cx,Y=py-cy;
+      const a=fade*smooth((enter-.24)*2)*smooth((.8-leave)*2);
+      glow(x,Y,span*.28,.68*a*k);
+      glow(x,Y,span*.31,.78*a*k,span*.008);
+      const step=(t-(side===hand?.59:2.69)+.79)/4.2,u=step-Math.floor(step);
+      const reachTo=smooth(u/.193),tail=smooth((u-.195)/.18);
+      if(enter<.43||tail===1||a<=.01)continue;
+      const end=-.23*b.height;
+      for(let n=0;n<4;n++){
+        ctx.beginPath();
+        for(let j=0;j<=52;j++){
+          const q=tail+(reachTo-tail)*j/52;
+          const wav=sin(q*PI),bend=sin(q*13+time*5.1+n*1.49);
+          const ex=x*(1-q)+wav*span*(.033*bend+.021*sin(n*1.4+q*44+time*9.1));
+          const ey=Y*(1-q)+q*end+span*wav*(.16+.085*cos(q*9+phase+n*.82-time*3.48)+.012*sin(q*75+t*14));
+          if(!j)ctx.moveTo(ex,ey);else ctx.lineTo(ex,ey);
+          if(j===52||j%11===3)glow(ex,ey,span*(j===52?.156:.051),a*(j===52?.42:.17));
+        }
+        ctx.globalAlpha=a;
+        ctx.strokeStyle='#06cdbb32';ctx.lineWidth=span*.018;ctx.stroke();
+        ctx.strokeStyle=n?'#62f7ee97':'#cdfffc';ctx.lineWidth=n?.74:1.54;ctx.stroke();
+      }
+      glow(0,end,span*.42,a*hit);
+    }
+  }
   return (t,b)=>{
     const H=b.height,cx=b.x,cy=b.y+.448*H,guard=-.235*H;
     if(metal)metal.begin(t,cx,cy);
@@ -291,6 +393,7 @@ ArmoryNature('rune',({w,h,ctx,gl,random:r,smooth,program,buffer,texture,noise,qu
         }
       }
     }
+    conduct(t,b,cx,cy);
     for(const p of leads){
       const age=t-p.birth;
       if(age<0)continue;

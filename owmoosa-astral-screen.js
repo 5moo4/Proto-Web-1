@@ -1,6 +1,6 @@
 // XXIII · 별을 잇는 밤
 'use strict';
-ArmoryNature('astral',({w,h,ctx,gl,atmosphere,smooth,random:r})=>{
+ArmoryNature('astral',({w,h,actor,landmark,spatial,ctx,gl,atmosphere,smooth,random:r})=>{
   const {abs,min,max,sin,cos,PI,pow,exp}=Math,tau=2*PI,S=min(w,h);
   const seed=r(.3,60),side=sin(seed)<0?-1:1,mobile=w<650;
   const sky=gl&&atmosphere(`
@@ -150,7 +150,7 @@ ArmoryNature('astral',({w,h,ctx,gl,atmosphere,smooth,random:r})=>{
       const z=1+.08*sin(i*2.+phase+t*.53)+.19*(1-smooth(age/3.));
       return [ox+(dx*cos(ang)-dy*sin(ang))*z,oy+(dx*sin(ang)+dy*cos(ang))*z];
     });
-    const fade=smooth((11.35-t)/1.37);
+    const fade=smooth((11.35-t)/1.37)*(steed?.ready?.()&&sx===-side&&sy===1?.21+.79*smooth((t-7.45)/2.81):1);
     const source=[b.x,b.y+.216*b.height];
     const segments=[[-1,0],...f.edges];
     const lit=new Set();
@@ -172,6 +172,123 @@ ArmoryNature('astral',({w,h,ctx,gl,atmosphere,smooth,random:r})=>{
       point(...b1,15,lumStar,2);
     }
   }
+  // The flying constellation is a pose, not a fixed map of screen points.
+  // The hooves and luminous joints use the same phases as the skinned mesh.
+  const steed=gl&&actor(`
+    void deform(inout vec3 p,inout mat3 R,inout float energy){
+      float phase=motion.x,gait=motion.y,rear=motion.z;
+      float tail=step(.5,-normal.w);
+      float front=step(.0,p.z),side=sign(p.x);
+      float limb=(1.-tail)*smoothstep(-.052,.132,-p.y)*smoothstep(.073,.16,abs(p.z));
+      float theta=phase+front*3.75+side*.54;
+      float fold=mix(-.94,1.58,front)*max(.0,sin(theta))*gait+front*rear*(1.14+side*.32);
+      float stride=.735*gait*cos(theta)-rear*mix(-.16,.87+side*.27,front);
+      vec3 knee=vec3(0.,-.202,mix(-.281-.026*side,.195,front));
+      mat3 bend=pitch(fold*limb*smoothstep(-.038,.042,knee.y-p.y));
+      p=bend*(p-knee)+knee;
+      vec3 hip=vec3(0.,.04,mix(-.233,.213,front));
+      mat3 swing=pitch(stride*limb);
+      p=swing*(p-hip)+hip;R=swing*bend;
+      float wave=tail*smoothstep(.021,.213,.148-point.y);
+      vec3 pivot=vec3(0.,.128,-.342);
+      mat3 brush=pitch(wave*(.26+.65*gait+.2*sin(5.*t+point.y*14.)))*yaw(wave*.25*sin(3.15*t+point.y*11.+light.z));
+      p=brush*(p-pivot)+pivot;R=brush*R;
+      float neck=smoothstep(.095,.263,p.y)*smoothstep(.043,.215,p.z);
+      vec3 lock=vec3(0.,.123,.171);
+      mat3 nod=yaw(neck*(.126*sin(2.3*t)-.083))*pitch(neck*motion.w);
+      p=nod*(p-lock)+lock;R=nod*R;
+      if(motes!=0){
+        float n=hash(point),f=clamp((light.y-point.z)*.84+.11*n,0.,1.);
+        float wake=smoothstep(.64,.9,light.x);
+        p+=vec3(.57*sin(n*64.),.76*cos(78.*n),-.88+sin(n*87.)*.5)*f;
+        p.y+=.55*wake*f*f;
+        energy=step(.893,n)*(.77*sin(3.141593*f)+.46*tail*abs(cos(t*4.3+143.*n)));
+        gl_PointSize=1.25+3.4*fract(n*31.);
+      }
+    }`,`
+    vec3 sparks(){return vec3(.53,.704,1.);}
+    vec4 shade(){
+      vec3 key=normalize(vec3(-light.w,.48,.67)),sky=normalize(vec3(light.w,.84,-.4));
+      float plume=smoothstep(.34,.48,-local.z);
+      float stars=noiseAt(local.xy*25.+local.zy*8.+vec2(-.28*t,light.z)).x;
+      float quiver=noiseAt(local.zy*117.+local.x*7.).g;
+      float reveal=local.z-light.y+.14*stars+.051*quiver;
+      float line=bell(reveal*22.);
+      float n=dot(N,key);
+      vec3 glint=vec3(.38,.74,1.);
+      vec3 c=albedo*vec3(.73,.78,1.)*(.57+.55*max(.0,n));
+      c+=vec3(.84,.84,1.)*(.46*spec(key,42.)+spec(sky,70.));
+      c+=glint*(.154+.42*max(.0,dot(N,sky))+.23*rim)*rim;
+      c+=vec3(.316,.117,.711)*max(.0,.24+stars)*(1.-plume);
+      c+=glint*(line*1.75+.18*plume+.22*light.x+1.92*smoothstep(.41,.473,quiver)*sat(.4+stars));
+      return vec4(c,smoothstep(-.005,.083,reveal)*swordGap(.036,.214,.119));
+    }`)('astral-courser');
+  const arc=r(.09,.18),stride=r(7.2,8.09),twinkle=r(.18,.32);
+  const track=[[.402,.281],[.311,.378],[.162,.155],[-.197,.124],[-.31,.051],
+    [-.223,.012],[.176,-.048],[.23,.086],[.462,.173]];
+  const linePairs=[[0,1],[1,2],[2,3],[3,4],[4,5],[5,6],[6,7],[7,2],[7,8],[8,0]];
+  const sparkAt=(t,time,width)=>exp(-(((t-time)/width)**2));
+  spatial([[0,0],[.83,side*.21],[2.07,-side*.37],[3.45,-side*.22],[4.93,-side*.39],
+    [6.16,-side*.13],[7.32,-side*.28],[9.01,side*.32],[10.4,0],[12,0]]);
+  function gallop(t,b){
+    if(!steed||t<.56||t>11.29)return;
+    const rear=sparkAt(t,4.97,.81),launch=smooth((t-5.46)/3.77);
+    const leap=sparkAt(t,7.29,.48),ease=smooth((t-1.4)/2.52);
+    const walk=(.26+.74*ease)*(1-.96*rear-.46*leap);
+    const phase=stride*(t-.43*smooth((t-4.62)/.915))+.149*cos(t*2.89+seed);
+    const charge=.54*sparkAt(t,3.42,.28)+.62*sparkAt(t,4.94,.26)+.53*leap;
+    const focal=1.67*max(w,h),size=min(w*.411,h*.611),dissolve=smooth((t-7.92)/2.63);
+    const z=-.41+.433*ease+.16*launch-.24*dissolve;
+    // Leave room for the muzzle at full gallop in front of a tall blade.
+    const clearance=smooth((1.09-w/h)/.59)*(.038*ease+.042*launch);
+    const x=w*.5-side*w*(.317-.042*ease-.048*launch+.019*cos(1.86*t+seed)-.042*dissolve+clearance);
+    const y=h*(.458+.079*ease+.019*launch-.029*dissolve)+size*(.031*walk*sin(phase+.532)-.039*rear-.036*leap+.027*cos(t*.87+seed));
+    const at=[x,y,z*focal,size*(.72+.28*ease+.221*launch)];
+    const pose=[side*(1.19+.185*cos(t*.97+seed)-1.08*launch+.097*dissolve),
+      -.022+.049*sin(phase)*walk-.102*launch,side*(arc+.076*walk*cos(phase)-.071+.588*rear+.135*leap),1];
+    const head=-.087-.029*rear+.11*cos(phase+1.33)*walk+.031*sin(2.76*t);
+    const edge=max(.68-1.44*smooth((t-1.57)/2.21),-.794+1.58*dissolve);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    const seen=steed(t,b,at,pose,[phase,walk,rear,head],[charge*(1-dissolve)+.9*dissolve,edge,seed,side],
+      smooth((t-.56)/.66)*smooth((11.29-t)/1.35),focal,true);
+    if(!seen)return;
+    const lit=seen*(1-.67*ease+.55*charge)*smooth((10.63-t)/1.78);
+    const pts=track.map(([z,y])=>{
+      const neck=smooth((y-.095)/.168)*smooth((z-.043)/.172);
+      const tilt=neck*head,pan=neck*(.126*sin(2.3*t)-.083);
+      const ax=-.047*side,ay=y-.123,az=z-.171;
+      const v=ay*sin(tilt)+az*cos(tilt);
+      return landmark(at,pose,focal,ax*cos(pan)+v*sin(pan),
+        .123+ay*cos(tilt)-az*sin(tilt),.171+v*cos(pan)-ax*sin(pan));
+    });
+    for(let i=0;i<linePairs.length;i++){
+      const [a,c]=linePairs[i],f=smooth((t-.68-.137*i)/.44);
+      if(!f)continue;
+      const [ax,ay,m]=pts[a],[cx,cy]=pts[c];
+      const hot=sparkAt(t,1.44+i*.213,twinkle);
+      ctx.globalAlpha=min(.89,lit*(.59+.41*hot));
+      ctx.strokeStyle='#bddfff';ctx.lineWidth=.71;
+      ctx.beginPath();ctx.moveTo(ax,ay);ctx.lineTo(ax+(cx-ax)*f,ay+(cy-ay)*f);ctx.stroke();
+      point(ax,ay,m*(.048+.052*hot),lit*f*(.83+hot),2,1.43);
+    }
+    for(const front of [0,1])for(const leg of [-1,1]){
+      const angle=phase+3.75*front+leg*.54;
+      const fold=(front?1.58:-.94)*max(0,sin(angle))*walk+front*rear*(1.14+leg*.32);
+      const lift=.735*walk*cos(angle)-rear*(front?.87+leg*.27:-.16);
+      const z0=front?.195:-.281-.026*leg,hip=front?.213:-.233;
+      const y1=-.194*cos(fold)-.031*sin(fold)-.242;
+      const z1=z0-hip-.194*sin(fold)+.031*cos(fold);
+      const [px,py,m]=landmark(at,pose,focal,leg*.078,.04+y1*cos(lift)-z1*sin(lift),hip+y1*sin(lift)+z1*cos(lift));
+      const heat=smooth((-edge-.274)/.28)*seen*(.39+.51*max(0,cos(angle+1.53))+.36*charge);
+      point(px,py,m*.087,heat,3,.98);
+      for(let i=1;i<=21;i++){
+        const u=((t*1.75+.047619*i)%1),ph=seed+37*i+leg;
+        const ax=px-m*side*u*(.096+.16*(1-launch))+.048*m*u*sin(ph);
+        const ay=py+m*u*(.126+.082*cos(ph)-.074*u);
+        point(ax,ay,1.6+m*.008,heat*(1-u),i%2?0:3);
+      }
+    }
+  }
   return (t,b)=>{
     const cx=b.x,cy=b.y+.217*b.height;
     if(sky)sky(t,b);
@@ -191,6 +308,7 @@ ArmoryNature('astral',({w,h,ctx,gl,atmosphere,smooth,random:r})=>{
       else{ctx.fillStyle=p.type===1?'#ffe1b2':'#d1ddff';ctx.globalAlpha=a;ctx.fillRect(x,y,size,size);}
     }
     for(const f of signs)chart(f,t,b);
+    gallop(t,b);
     for(const m of meteors){
       const u=(t-m.date)/m.life;if(u<=0||u>=1)continue;
       const x=m.x+m.dx*u,y=m.y+m.dy*u,life=sin(u*PI);

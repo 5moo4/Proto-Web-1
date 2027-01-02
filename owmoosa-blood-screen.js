@@ -1,6 +1,6 @@
 // XX · 혈월의 갈증
 'use strict';
-ArmoryNature('blood',({w,h,ctx,gl,random,smooth,program,buffer,texture,framebuffer,noise,quad})=>{
+ArmoryNature('blood',({w,h,actor,landmark,spatial,ctx,gl,random,smooth,program,buffer,texture,framebuffer,noise,quad})=>{
   const {abs,sin,cos,min,max,hypot,PI,floor,sqrt,exp,pow}=Math;
   const tau=2*PI,short=min(w,h),portrait=w<h*.88,hand=Math.random()<.5?1:-1;
   const seed=random(0,62),moonX=w*(.5+hand*random(.291,.333));
@@ -327,6 +327,112 @@ ArmoryNature('blood',({w,h,ctx,gl,random,smooth,program,buffer,texture,framebuff
     path(.77,'#ef3523');path(.704,'#ac0815');path(.56,'#6b0311');path(.37,'#390110');
     path(-.42,'#f57e6a92',true);path(.28,'#ffe4d2d5',true);
   }
+  // Membranes lag a few beats behind the shoulder. Keep the arm, wrist,
+  // finger spread and folded hind legs in the same moving coordinate system.
+  const vampire=gl&&actor(`
+    void deform(inout vec3 p,inout mat3 R,inout float energy){
+      float x=abs(p.x),signX=sign(p.x),beat=motion.x;
+      float web=smoothstep(.069,.137,x)*smoothstep(-.21,-.096,p.y+.28*(x-.112));
+      float tip=smoothstep(.181,.352,x)*web;
+      float ripple=sin(beat-1.34+1.97*p.y);
+      vec3 lock=vec3(signX*.266,.256,.026);
+      mat3 joint=roll(signX*tip*(.35*sin(beat-.86)-.085))*yaw(-signX*.41*tip*cos(beat-1.42));
+      p=joint*(p-lock)+lock;
+      float lean=.58*sin(beat)+.095*sin(2.*beat+.59)+signX*.081*motion.y;
+      mat3 fan=roll(signX*web*(lean-.42))*yaw(signX*web*(.28+.37*cos(beat)));
+      lock=vec3(signX*.078,.045,.048);
+      p=fan*(p-lock)+lock;
+      p.z+=web*(.31-p.y)*.12*ripple;
+      float hind=(1.-web)*(1.-smoothstep(-.155,.009,p.y));
+      float faceW=smoothstep(.006,.095,p.y)*(1.-smoothstep(.048,.101,x));
+      mat3 tilt=pitch(hind*(.57+.16*cos(beat))+.08*faceW*sin(.47*beat))*yaw(faceW*.14*motion.y);
+      p=tilt*p;R=tilt*fan*joint;
+      if(motes!=0){
+        float n=hash(point),f=clamp((light.z-.4*p.y+n*.19)*1.52,0.,1.);
+        p.yz+=vec2(-.52-.23*n,.39*cos(n*91.))*f*f;
+        p.x+=.28*sin(n*64.)*f;
+        energy=sin(3.14159*f)*step(.963,n);gl_PointSize=1.9+fract(33.*n)*6.4;
+      }
+    }`,`
+    vec3 sparks(){return vec3(.67,.015,.021);}
+    vec4 shade(){
+      vec3 ember=vec3(1.,.029,.033);
+      vec3 L=normalize(vec3(light.x,.74,-.47));
+      vec3 K=normalize(vec3(-.47*light.x,.57,.75));
+      float n=dot(N,K),back=dot(N,L);
+      float membrane=smoothstep(.087,.201,abs(local.x))*smoothstep(.055,.25,albedo.r);
+      float veins=noiseAt(vec2(42.*local.y,76.*local.x+18.*local.y)).b;
+      float eye=length((vec3(abs(local.x),local.yz)-vec3(.025,.081,.215))*vec3(.84,1.,.64));
+      float cut=light.z-local.y*.4+noiseAt(local.xy*18.).r*.121;
+      vec3 c=albedo*vec3(1.09,.77,.78)*(.38+.79*max(.0,n));
+      c+=ember*(.44+.42*light.y)*(.51*max(.0,back)+rim*rim*.49+.89*spec(L,51.));
+      c+=vec3(.54,.41,.52)*(spec(K,27.)*.69+.048*rim);
+      c+=vec3(1.,.074,.032)*(.29+.19*veins)*membrane*(.47+.66*abs(back));
+      c+=vec3(1.,.22,.08)*(2.26*bell(eye*101.)+.64*bell(cut*50.));
+      return vec4(c,swordGap(.03,.222,.122)*(1.-smoothstep(-.03,.048,cut)));
+    }`)('blood-bat');
+  // Each near pass has its own flight envelope and wing cadence. The small
+  // silhouettes in the moonlight use just the outline of the folding fingers.
+  const flights=[
+    [1.34,2.62,hand,.297,.11],[2.63,3.15,-hand,.397,.59],
+    [3.81,3.91,hand,.634,.38],[5.25,2.74,-hand,.308,.04],
+    [6.75,3.86,-hand,.56,.213],[8.13,2.81,hand,.36,.45]
+  ].map(([birth,duration,side,span,high])=>({birth:birth+random(-.11,.11),duration,side,
+    span:span*random(.96,1.14),high,beat:random(12.7,16.7),flip:random(0,tau),arch:random(.11,.19)}));
+  const flock=Array.from({length:portrait?24:39},(_,i)=>({
+    when:random(.56,7.75),life:random(1.57,3.36),x:random(-.81,.9),y:random(-.52,.57),
+    tilt:random(-1.34,1.38),reach:random(.73,2.65),size:random(.068,.21),
+    beat:random(16,29),phase:random(0,tau),sweep:i%4===0?-1:1
+  }));
+  spatial([[0,0],[1.1,hand*.23],[2.16,hand*.369],[4.72,-hand*.34],[5.55,hand*.29],
+    [6.7,hand*.42],[8.91,-hand*.43],[10.03,hand*.29],[11,0],[12,0]]);
+  function eclipse(t,b,my,beat){
+    ctx.save();ctx.fillStyle='#0c0509';ctx.globalCompositeOperation='source-over';
+    for(const f of flock){
+      const u=(t-f.when)/f.life;
+      if(u<=0||u>=1)continue;
+      const ph=f.phase+f.beat*t,wing=sin(ph);
+      const px=moonX+radius*(f.x-f.sweep*hand*(u*f.reach+.26*sin(4.2*u+f.phase)));
+      const py=my+radius*(f.y+f.tilt*u+.09*cos(7*u+f.phase)-.04*wing);
+      const s=radius*f.size*(.56+.89*u);
+      ctx.save();ctx.translate(px,py);ctx.rotate(-hand*.39*f.tilt+.24*sin(6.8*u+f.phase));
+      ctx.scale(s,s);ctx.globalAlpha=.88*smooth(u*5)*smooth((1-u)*3.1);
+      ctx.beginPath();
+      for(const j of [1,-1]){
+        const v=-wing*.327,k=.41*max(.51,cos(.77*wing));
+        ctx.moveTo(0,.199);ctx.lineTo(j*.098,-.137);ctx.lineTo(j*.085,-.046);
+        ctx.lineTo(j*.298,v-.125);ctx.lineTo(j*(k+.18),v*1.338-.007);
+        ctx.quadraticCurveTo(j*k,v-.03,j*.31,.072+.68*v);
+        ctx.quadraticCurveTo(j*.195,.009+.51*v,j*.12,.155+.2*v);ctx.lineTo(0,.199);
+      }
+      ctx.fill();ctx.restore();
+    }
+    ctx.restore();
+    if(!vampire)return;
+    const focal=1.56*max(w,h);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    ctx.globalCompositeOperation='lighter';
+    for(const f of flights){
+      const u=(t-f.birth)/f.duration;
+      if(u<=0||u>=1)continue;
+      const wing=f.flip+f.beat*f.duration*(u-.218*u*u),k=smooth(u*1.33);
+      const pass=f.side===hand,near=f.span>.46,turn=sin(PI*u),fall=smooth((u-.62)/.38);
+      const x=pass?moonX+f.side*w*(-.67*f.arch*turn+.181*fall):
+        w*(.5+f.side*(.656-(.373+f.arch*.25)*turn+.043*u));
+      const y=(pass?my:h*.45)*(1-k)+h*(.563+.16*f.high)*k
+        +short*(.12*cos(6.2*u+f.flip)+.025*sin(wing-1.18)-.174*fall);
+      const z=near?-.41+.59*k:-.28+.37*k;
+      const s=min(short*(portrait?1.16:1),w)*f.span*(.38+.62*k+.49*fall);
+      const at=[x,y,z*focal,s],bank=f.side*(-.42*cos(PI*u)+.15*cos(6.3*u+f.flip));
+      const pose=[-f.side*(.62*cos(PI*u)+.11*sin(4.*u+seed)),.022+.12*cos(wing-.91)-.28*fall,bank,1];
+      const cut=near?-.42+.94*smooth((u-.765)/.227):-.48;
+      const seen=vampire(t,b,at,pose,[wing,bank,0,0],[hand,beat,cut,0],
+        smooth(7*u)*smooth((1-u)*6),focal,near&&u>.767);
+      if(!seen||!near)continue;
+      const [hx,hy,m]=landmark(at,pose,focal,0,.081,.218);
+      shine(flare,hx,hy,m*.105,seen*(.18+.26*beat)*(1-fall));
+    }
+  }
   return (t,b)=>{
     used=0;
     const H=b.height,guard=b.y+H*.223;
@@ -389,6 +495,7 @@ ArmoryNature('blood',({w,h,ctx,gl,random,smooth,program,buffer,texture,framebuff
       blob(x,y,r,stretch*cos(angle),stretch*sin(angle),true);
     }
     if(paint)paint(t,b,my,beat);
+    eclipse(t,b,my,beat);
     ctx.globalCompositeOperation='lighter';
     for(const m of motes){
       const age=t-m.birth;

@@ -1,7 +1,7 @@
 // XIX · 붉은 장미의 유혹. A spiral of curled, overlapping petals unwinds
 // into a rose, then the outer petals are carried away by the cross-draft.
 'use strict';
-ArmoryNature('rose',({w,h,ctx,gl,program,buffer,texture,quad,noise,random,smooth,invalidate})=>{
+ArmoryNature('rose',({w,h,actor,landmark,spatial,ctx,gl,program,buffer,texture,quad,noise,random,smooth,invalidate})=>{
   const {PI,cos,sin,min,max,abs,sqrt,exp}=Math,turn=PI*2;
   const mobile=w<650,unit=min(w,h),seed=random(0,turn),hand=sin(seed)>0?1:-1;
   const skyVertex=`
@@ -54,58 +54,32 @@ ArmoryNature('rose',({w,h,ctx,gl,program,buffer,texture,quad,noise,random,smooth
     }`;
   const vertex=`
     attribute vec2 uv;
-    attribute vec4 shape;
-    attribute vec3 detail;
+    attribute vec4 detail;
+    attribute vec3 base,opening,du,duOpen,dv,dvOpen;
     uniform vec2 viewport;
     uniform vec4 centre,rotation;
     uniform vec2 life;
-    varying vec3 normal,p;
+    varying vec3 normal,p,tint;
     varying vec2 st;
-    varying vec3 tint;
-    // A tightly furled spiral at the heart, an arched cup at the base,
-    // and a lip that curls away from the flower as each petal opens.
-    vec3 rose(vec2 t,float open){
-      float x=t.x,y=t.y,w=x*x;
-      float f=shape.y,theta=shape.x,phase=detail.x;
-      float v=y*(1.-.19*w*y-.056*w*w*w-.025*exp(-49.*w)*y*y);
-      float curl=sin(3.14159*v);
-      float ripple=sin(x*5.+phase+v*3.)+.24*sin(x*14.+phase+v);
-      float a=theta+x*shape.z*(.67+.34*sin(2.4*v))+(.45-.22*f)*v;
-      float base=.018+f*.117;
-      float r=base+(.073+.163*f+.616*f*open)*v;
-      r+=(.039+.078*f)*curl-.105*f*open*sin(3.14159*v*v*v);
-      r+=x*(.019+.067*f)*v+.014*ripple*v*v;
-      float height=.407+.098*f-.462*f*f*open;
-      float z=-.24+height*v+.325*v+.185*curl*f*open;
-      z-=(.08+.059*open)*f*pow(v,7.);
-      z+=v*(shape.w+.028*sin(phase+3.*x)+.023*ripple*v+.027*x-.13*w);
-      return vec3(vec2(cos(a),sin(a))*r,z);
+    vec3 surface(vec3 closed,vec3 shift,vec2 state){
+      return closed+(detail.x<0.?vec3(0.,0.,dot(shift.xy,state)):shift*state.x);
     }
-    vec3 petal(vec2 t){
-      float x=t.x,y=.5-.499*cos(t.y*3.14159);
-      float v=y*(1.-.099*x*x-.05*exp(-32.*x*x));
-      float breadth=sin(t.y*3.14159)*(.29+.46*y)+.006;
-      float bend=life.y;
-      return vec3(x*breadth,v-.51,.109*x*x-.216*sin(3.14159*v)
-          +.12*sin(x*3.1+bend)*v*v+.035*sin(x*7.2+bend)*v+.09*x*(v-.54));
-    }
-    vec3 surface(vec2 t,float open){return shape.y<0.?petal(t):rose(t,open);}
     void main(){
-      float grown=smoothstep(.0,1.,life.x-detail.y);
-      vec3 v=surface(uv,grown);
-      vec3 du=surface(uv+vec2(.001,0.),grown)-v;
-      vec3 dv=surface(uv+vec2(.0,.001),grown)-v;
+      float grown=smoothstep(.0,1.,life.x-detail.z);
+      vec2 state=detail.x<0.?vec2(cos(life.y),sin(life.y)):vec2(grown,0.);
+      vec3 v=surface(base,opening,state);
+      vec3 u=surface(du,duOpen,state),w=surface(dv,dvOpen,state);
       vec3 c=cos(rotation.xyz),s=sin(rotation.xyz);
       mat3 basis=mat3(c.z,s.z,0.,-s.z,c.z,0.,0.,0.,1.)*
                  mat3(c.y,0.,-s.y,0.,1.,0.,s.y,0.,c.y)*
                  mat3(1.,0.,0.,0.,c.x,s.x,0.,-s.x,c.x);
-      normal=basis*normalize(cross(du,dv)+vec3(0.,0.,1.e-11));
+      normal=basis*normalize(cross(u,w)+vec3(0.,0.,1.e-11));
       p=basis*v;
       float focal=1.74*max(viewport.x,viewport.y);
       float d=1.-p.z*centre.w/focal;
       vec2 screen=(centre.xy/viewport*2.-1.)*d+p.xy*centre.w*2./viewport;
       gl_Position=vec4(screen*vec2(1.,-1.),-(centre.z+p.z*centre.w)/focal,d);
-      st=uv;tint=vec3(rotation.w*detail.z,shape.y,detail.x+life.y);
+      st=uv;tint=vec3(rotation.w*detail.w,detail.x,detail.y+life.y);
     }`;
   const fragment=`
     precision highp float;
@@ -151,29 +125,60 @@ ArmoryNature('rose',({w,h,ctx,gl,program,buffer,texture,quad,noise,random,smooth
       gl_FragColor=vec4(col,1.);
     }`;
 
+  // The curled petal is affine in its openness. Bake the closed shape and
+  // the change of position and tangents once per bloom, so a vertex needs
+  // only an interpolation. Detached petals use the same layout for their
+  // sine/cosine bending modes. Eight attributes fit even minimum WebGL 1.
+  const fields=[['uv',2],['detail',4],['base',3],['opening',3],['du',3],['duOpen',3],['dv',3],['dvOpen',3]];
+  const stride=24;
+  function petal(x,t){
+    const y=.5-.499*cos(t*PI),v=y*(1-.099*x*x-.05*exp(-32*x*x));
+    const width=sin(t*PI)*(.29+.46*y)+.006;
+    return [x*width,v-.51,.109*x*x-.216*sin(PI*v)+.09*x*(v-.54),
+      .12*sin(x*3.1)*v*v+.035*sin(x*7.2)*v,.12*cos(x*3.1)*v*v+.035*cos(x*7.2)*v,0];
+  }
+  function furled(x,y,f,theta,arc,lip,phase){
+    const w=x*x,v=y*(1-.19*w*y-.056*w*w*w-.025*exp(-49*w)*y*y);
+    const curl=sin(PI*v),ripple=sin(x*5+phase+v*3)+.24*sin(x*14+phase+v);
+    const a=theta+x*arc*(.67+.34*sin(2.4*v))+(.45-.22*f)*v;
+    const r=.018+f*.117+(.073+.163*f)*v+(.039+.078*f)*curl+x*(.019+.067*f)*v+.014*ripple*v*v;
+    const dr=f*(.616*v-.105*sin(PI*v*v*v));
+    const z=-.24+(.407+.098*f+.325)*v-.08*f*v**7+v*(lip+.028*sin(phase+3*x)+.023*ripple*v+.027*x-.13*w);
+    const dz=f*(-.462*f*v+.185*curl-.059*v**7);
+    return [cos(a)*r,sin(a)*r,z,cos(a)*dr,sin(a)*dr,dz];
+  }
   function model(loose,nx,ny){
-    const pts=[],idx=[];
-    // Each whorl has its own pitch and order of release.
     const rings=loose?[1]:[3,4,5,6,7,8,9];
-    for(const [k,count] of rings.entries()){
-      for(let j=0;j<count;j++){
-        const a=j*turn/count+k*2.4+random(-.13,.13),f=loose?-1:k/6;
-        const shape=[a,f,random(4.12,5.10)/count,random(-.045,.045)];
-        const detail=[random(0,turn),.58*(1-f)+random(-.11,.09),random(.85,1.09)];
-        const base=pts.length/9;
+    const count=rings.reduce((a,b)=>a+b,0);
+    const pts=new Float32Array(count*(nx+1)*(ny+1)*stride);
+    const idx=new Uint16Array(count*nx*ny*6);
+    let wp=0,wi=0;
+    for(const [k,num] of rings.entries()){
+      for(let j=0;j<num;j++){
+        const a=j*turn/num+k*2.4+random(-.13,.13),f=loose?-1:k/6;
+        const arc=random(4.12,5.10)/num,lip=random(-.045,.045);
+        const phase=random(0,turn),lag=.58*(1-f)+random(-.11,.09),tint=random(.85,1.09);
+        const at=loose?petal:(x,y)=>furled(x,y,f,a,arc,lip,phase);
         for(let y=0;y<=ny;y++)for(let x=0;x<=nx;x++){
-          pts.push(2*x/nx-1,y/ny,...shape,...detail);
+          const i=wp/stride,u=2*x/nx-1,v=y/ny;
+          const p=at(u,v),du=at(u+.001,v),dv=at(u,v+.001);
+          pts.set([u,v,f,phase,lag,tint],wp);
+          pts.set(p,wp+6);
+          for(let k=0;k<6;k++){
+            pts[wp+12+k]=du[k]-p[k];
+            pts[wp+18+k]=dv[k]-p[k];
+          }
+          wp+=stride;
           if(x===nx||y===ny)continue;
-          const i=base+(nx+1)*y+x;
-          idx.push(i,i+1,i+nx+1,i+1,i+nx+2,i+nx+1);
+          idx.set([i,i+1,i+nx+1,i+1,i+nx+2,i+nx+1],wi);wi+=6;
         }
       }
     }
     const points=buffer(),indices=buffer();
     gl.bindBuffer(gl.ARRAY_BUFFER,points);
-    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(pts),gl.STATIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER,pts,gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,indices);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(idx),gl.STATIC_DRAW);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,idx,gl.STATIC_DRAW);
     return {points,indices,count:idx.length};
   }
   function renderer(){
@@ -182,7 +187,7 @@ ArmoryNature('rose',({w,h,ctx,gl,program,buffer,texture,quad,noise,random,smooth
     const slots=(p,keys)=>Object.fromEntries(keys.map(key=>[key,gl.getUniformLocation(p,key)]));
     const a=slots(sky,['viewport','guard','time','seed']);
     const b=slots(rose,['viewport','centre','rotation','life','material','light','velvet']);
-    const attrs=['uv','shape','detail'].map(name=>gl.getAttribLocation(rose,name));
+    const attrs=fields.map(([name])=>gl.getAttribLocation(rose,name));
     // Keep the dense curl mesh for the foreground blooms. The smaller,
     // distant buds keep all seven whorls with fewer triangles per petal.
     const models=[model(false,16,13),model(true,10,8),model(false,10,8)];
@@ -204,6 +209,7 @@ ArmoryNature('rose',({w,h,ctx,gl,program,buffer,texture,quad,noise,random,smooth
     let ready=false;
     return (t,blade,items)=>{
       if(!ready&&image.naturalWidth&&image.complete){
+        gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,tex);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
         gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
@@ -221,9 +227,12 @@ ArmoryNature('rose',({w,h,ctx,gl,program,buffer,texture,quad,noise,random,smooth
       for(const [k,m] of models.entries()){
         gl.bindBuffer(gl.ARRAY_BUFFER,m.points);
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,m.indices);
-        gl.vertexAttribPointer(attrs[0],2,gl.FLOAT,false,36,0);
-        gl.vertexAttribPointer(attrs[1],4,gl.FLOAT,false,36,8);
-        gl.vertexAttribPointer(attrs[2],3,gl.FLOAT,false,36,24);
+        let offset=0;
+        for(let i=0;i<attrs.length;i++){
+          const size=fields[i][1];
+          gl.vertexAttribPointer(attrs[i],size,gl.FLOAT,false,stride*4,offset);
+          offset+=size*4;
+        }
         for(const o of items){
           if(o.mesh!==k||o.r<.48)continue;
           gl.uniform4f(b.centre,o.x,o.y,o.z,o.r);
@@ -440,8 +449,85 @@ ArmoryNature('rose',({w,h,ctx,gl,program,buffer,texture,quad,noise,random,smooth
     glow(b.x,b.y+H*.843,H*.145,.43+.49*(1-pulse));
   }
   const paint=gl?renderer():fallback;
+  // A filigree half-mask, suspended between the climbing roses. The
+  // garnet and each gilded thread share the same moving attachment.
+  const masque=gl&&actor(`
+    void deform(inout vec3 p,inout mat3 R,inout float energy){
+      if(motes!=0){
+        float n=hash(point);
+        float f=clamp((motion.x+point.y+point.x*light.x*.34-.1*n)*2.,0.,1.);
+        p+=f*vec3(.58*sin(38.*n+f),.52+.35*n,.32*cos(44.*n));
+        energy=sin(f*3.14159)*step(.948,n);
+        gl_PointSize=1.7+4.2*fract(n*34.);
+      }
+    }`,`
+    vec3 sparks(){return vec3(1.,.46,.21);}
+    vec4 shade(){
+      vec3 key=normalize(vec3(.86*cos(1.73*t+light.z),.57,.55));
+      vec3 fire=normalize(vec3(light.x,.03,-.72));
+      float gold=smoothstep(.06,.21,albedo.g)*smoothstep(.004,.143,albedo.r-albedo.b);
+      float red=smoothstep(.074,.27,albedo.r-albedo.g);
+      float gem=bell(length((local-vec3(0.,.168,.176))*vec3(18.,11.,22.)));
+      float n=dot(N,key),cut=local.x*light.x+.54*local.y-motion.z;
+      float molten=spec(key,97.)+spec(fire,53.)+bell(cut*58.)*.62;
+      vec3 gild=vec3(1.,.74,.39),wine=vec3(1.,.018,.136);
+      vec3 c=albedo*(.45+.66*max(0.,n)+.19*rim);
+      c+=gild*gold*(.22*rim+.9*molten+.5*spec(key,24.));
+      c+=wine*(.45*rim*rim+.098*red+.84*spec(fire,18.)+.27*light.y*red);
+      c+=gem*(wine*(.52+.88*light.y)+vec3(1.,.91,.77)*spec(key,64.)*3.6);
+      float grain=noiseAt(local.xy*18.+local.z*4.).x;
+      float reveal=local.x*light.x-motion.y+.1*grain;
+      float peel=motion.x+local.y+local.x*light.x*.34+.14*grain;
+      float edge=min(reveal,-peel);
+      c+=vec3(1.,.26,.088)*1.38*bell(46.*edge);
+      return vec4(c,smoothstep(-.025,.034,edge)*swordGap(.033,.227,.104));
+    }`)('rose-masquerade');
+  const rise=random(1.1,1.62),swing=random(.58,.93),sideY=random(.369,.439);
+  spatial([[0,0],[.76,.19*hand],[1.77,-.28*hand],[4.94,-.34*hand],[6.68,-.18*hand],
+    [7.36,.28*hand],[9.73,.16*hand],[11.32,-.21*hand],[12,0]]);
+  function enchant(t,b){
+    if(!masque||t<rise||t>10.97)return;
+    const lift=smooth((t-rise)/3.86),turnAway=smooth((t-7.8)/3.07);
+    const jewel=exp(-(((t-6.76)*3.16)**2))+.75*exp(-(((t-7.35)*4.18)**2));
+    const focal=1.74*max(w,h),s=min(w*.395,h*.54);
+    const d=.31*lift-.17*turnAway;
+    const at=[w*.5-hand*(w*(.135+.137*lift+.056*turnAway)+s*.061*sin(.87*t+seed)),
+      h*(sideY+.186*(1-lift)-turnAway*.216)+s*.052*sin(1.68*t+seed),unit*(d-.115),
+      s*(.49+.51*lift+.17*turnAway)];
+    const pose=[hand*(swing*(1-lift)+.22+.28*sin(1.36*t+seed)-.78*turnAway),
+      -.062+.151*cos(1.79*t+seed)-.4*(1-lift),hand*(.126+.166*sin(t+seed)-.28*turnAway),1];
+    const split=-.636+1.31*smooth((t-8.28)/2.26);
+    const seen=masque(t,b,at,pose,[split,.665-1.31*smooth((t-rise)/2.07),-.79+1.64*smooth((t-5.91)/1.74),0],
+      [hand,jewel,seed,0],smooth((t-rise)*1.8)*smooth((10.96-t)*1.36),focal,t>8.35);
+    if(!seen)return;
+    ctx.save();ctx.globalCompositeOperation='lighter';
+    const [x,y,m]=landmark(at,pose,focal,0,.169,.179);
+    const a=seen*smooth((t-rise-1.04)*3)*smooth((-.129-split)*6);
+    glow(x,y,m*.178,a*(.36+.46*jewel));
+    glow(x,y,m*.06,a*(.22+.84*jewel));
+    ctx.translate(x,y);ctx.rotate(-.077-hand*pose[2]*.14);ctx.scale(1,.036);
+    glow(0,0,m*(.121+jewel*.42),a*jewel*.94);ctx.restore();
+    if(a<.004)return;
+    ctx.save();ctx.globalCompositeOperation='lighter';
+    const tx=b.x-hand*.09*b.height,ty=b.y+b.height*.225;
+    for(let j=0;j<3;j++){
+      const ph=seed+j*2.18,depth=(j+1)*.022;
+      ctx.beginPath();
+      for(let i=0;i<68;i++){
+        const u=i/67,arc=sin(PI*u),twist=ph+11.*u-1.61*t,travel=(u+t*.49+j*.347)%1;
+        const px=x+(tx-x)*u+m*arc*depth*cos(twist);
+        const py=y+(ty-y)*u+m*arc*(depth*sin(twist)-.182+.031*cos(t*.83));
+        ctx.lineTo(px,py);
+        if(i%3===0)glow(px,py,m*(.008+.042*travel**9),a*arc*(.26+.49*travel));
+      }
+      ctx.strokeStyle=j===1?'#ffbc88':'#fb3277';ctx.globalAlpha=.42*a;
+      ctx.lineWidth=(.0017+j*.0006)*m;ctx.stroke();
+    }
+    ctx.restore();
+  }
   return (t,b)=>{
     paint(t,b,scene(t,b));
+    enchant(t,b);
     magic(t,b);
   };
 });

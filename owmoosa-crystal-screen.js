@@ -464,6 +464,94 @@
       if(!m.soft)shine(halo,x,y,m.r*3,alpha*glimmer*.29);
     }
   }
+  // Build an articulated fan of the same 24-plane optical cuts as the blade.
+  // Long primaries share a bowed leading edge. The shorter row turns later,
+  // covering their roots while the tips retain independent inclinations.
+  function feathers(w,h){
+    const lead=Math.random()<.5?-1:1;
+    const cuts=[],count=shader?(w<h?10:13):7;
+    for(const side of [-1,1]){
+      for(let layer=0;layer<2;layer++){
+        const n=count-layer*2;
+        for(let j=0;j<n;j++){
+          const k=(j+.21*layer)/n;
+          const lag=side===lead?0:.23;
+          cuts.push({side,layer,k,phase:random(0,PI*2),slant:random(-.126,.182),
+            length:random(.96,1.047),spin:random(2.54,5.94),thickness:random(.88,1.097),
+            start:.76+lag+1.38*k+.92*layer+random(-.083,.137),
+            end:8.31+.69*k+.34*layer+lag*.6+random(-.13,.088)});
+        }
+      }
+    }
+    return {lead,cuts};
+  }
+  function cathedral(t,card){
+    const {w,h,short,cuts}=scene;
+    const compact=w<h*.86,wide=min(w*.475,h*.728);
+    const root=min(w*.131,card.height*.095);
+    const span=wide-root,height=compact?short*.69:min(h*.555,span*1.18);
+    const rise=card.guard+(compact?.044:.032)*card.height;
+    const crest=pulse(t-5.48,.26)+.62*pulse(t-6.08,.2);
+    for(const f of cuts){
+      const {k,phase,layer,side}=f;
+      const age=t-f.start,release=t-f.end;
+      if(age<=0||release>2.09)continue;
+      const open=smooth(age/(1.58+.67*k)),spread=smooth((age-.18)/2.26);
+      const breakaway=smooth(release/1.14),fall=smooth(release/2.06);
+      const alpha=smooth(age/.43)*smooth((2.07-release)/.66);
+      const flap=.09*sin(t*1.61+side*.22)+.045*sin(4*t-k*4)+.13*crest;
+      const rootX=root+span*(.02+.37*pow(1-k,1.28))*spread;
+      const rootY=height*(.17*sin(k*PI)-.092*k+.038*layer+.26*flap)*(1-.49*layer);
+      const reach=f.length*(1-.42*layer),vane=pow(1-k,.82);
+      const tx=root+span*(.105+.817*vane)*reach;
+      const ty=height*(.327*pow(1-k,3.22)-.775*pow(k,1.28)+.066*sin(k*PI)+flap)*reach;
+      const bend=.044*sin(t*1.7+phase);
+      const dx=max(span*.06,tx-rootX*(1-.23*layer));
+      const dy=ty-rootY;
+      const angle=side*(mix(.16+.19*k,Math.atan2(dx,dy),spread)+.019*sin(t*2.+phase)+breakaway*f.spin);
+      const tilt=f.slant+.14*sin(t*1.64-k*3.2+side*.2)+.094*layer+breakaway*.99;
+      const basis=axes(angle,tilt,phase+.39*t+.49*flap+side*breakaway*f.spin);
+      const len=Math.hypot(dx,dy)*(.097+.903*open)*(1-.94*breakaway);
+      const width=min(span*.062,height*.051)*f.thickness*(1-.18*layer)*(.09+.91*smooth(age/.91))*(1-.71*breakaway);
+      const depth=short*(-.071+layer*.086+.048*k+bend*.51+.067*flap);
+      const rootPos=[card.x-w*.5+side*rootX*(1-.23*layer),h*.5-rise+rootY*open,depth];
+      const origin=offset(rootPos,basis.slice(3,6),len*.457);
+      const push=sin(PI*fall);
+      if(release>0){
+        // First break away from the fan, then re-enter the crystal seam at
+        // different points. Keep the return orbit off the silhouette.
+        const q=smooth((release-.74)/1.29);
+        origin[0]=mix(origin[0],card.x-w*.5,q)+side*(tx*.52*push+span*.18*push*sin(phase+fall*6));
+        origin[1]=mix(origin[1],h*.5-card.y-card.height*(.311+.48*k),q)+height*push*(.56*cos(phase+fall*3)-.12);
+        origin[2]+=short*.29*push*cos(phase);
+      }
+      const size=[width,len*.569,width*.774];
+      drawGem(origin,basis,size,phase,alpha);
+      const [x,y]=project(origin,basis,size,[0,1,0]);
+      const trace=pulse(t-3.52-k*1.13-layer*.76,.157)+pulse(t-5.46-k*.56,.136);
+      const glint=alpha*(.47*pulse(age-.8,.27)+.69*trace+.46*pulse(release,.23)+.53*pow(max(0,sin(phase+t*2.16)),24));
+      shine(halo,x,y,short*.144,glint*.51);
+      sparkle(x,y,short*(.066+.057*trace),glint,phase+t*.11);
+      if(layer===0){
+        const shaft=Math.atan2(card.guard-y,card.x-x);
+        prism(x,y,shaft,span*.81,glint*.32,.012+.006*k);
+        const [sx,sy]=project(origin,basis,size,[0,-.71,0]);
+        const a=alpha*(.043+.214*trace+.126*crest);
+        shine(mist,sx,sy,width*4.5,a);
+        if(a>.105){
+          ctx.save();ctx.translate(sx,sy);ctx.rotate(Math.atan2(y-sy,x-sx));
+          const run=Math.hypot(x-sx,y-sy);
+          shine(star,run*.5,0,run*.68,a,width*.31);
+          ctx.restore();
+        }
+      }
+    }
+    const flash=pulse(t-3.5,.19)+.68*crest+pulse(t-8.57,.22);
+    if(flash>.006){
+      shine(halo,card.x,card.guard,short*.34,.44*flash);
+      shine(star,card.x,card.guard,wide,.66*flash,short*.006);
+    }
+  }
   function render(t){
     const {w,h,focal,img}=scene;
     const rect=img.getBoundingClientRect();
@@ -478,6 +566,7 @@
       gl.uniform1f(shader.time,t);
     }
     garden(t,card);
+    cathedral(t,card);
     fragments(t,card);
     dust(t,card);
     blade(t,card);
@@ -505,7 +594,7 @@
       render(elapsed);
     }
   }
-  function play(){
+  function play(event){
     stop();
     const img=document.querySelector('.weapon-card img[data-src$="/crystal.webp"]');
     if(document.hidden||!img||!ctx)return;
@@ -525,7 +614,13 @@
       return {x:Math.random(),y:random(.03,1.16),start:random(.24,5.2),gather:random(6.2,9.2),
         r:soft?random(7,25):random(1.6,4.7),phase:random(0,PI*2),velocity:random(.18,.95),land:random(.23,.86),soft};
     });
-    scene={w,h,short,focal:max(w,h)*1.23,img,motes,gems:growGarden(w,h),pieces:makeFragments(w,h,short),start:performance.now(),last:0};
+    scene={w,h,short,focal:max(w,h)*1.23,img,motes,gems:growGarden(w,h),pieces:makeFragments(w,h,short),...feathers(w,h),start:performance.now(),last:0};
+    if(event.detail&&!reduced.matches){
+      const s=scene.lead;
+      event.detail.start=scene.start;
+      event.detail.pan=[[0,0],[.75,.2*s],[1.36,-.31*s],[3.51,.34*s],[4.62,-.33*s],[5.47,.08*s],
+        [6.07,-.19*s],[8.53,.34*s],[9.58,-.31*s],[10.9,0],[12,0]];
+    }
     const playing=scene;
     if(shader&&!img.naturalWidth)img.decode().then(()=>{
       if(scene===playing&&shader){reflectSword(img);playing.still=false;}

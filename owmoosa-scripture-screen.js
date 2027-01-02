@@ -1,6 +1,6 @@
 // XXIV · 백지의 예언 — the folios lift from the blade and write their own prophecy.
 'use strict';
-ArmoryNature('scripture',({w,h,gl,ctx,program,buffer,texture,noise,quad,random:r,smooth})=>{
+ArmoryNature('scripture',({w,h,actor,landmark,spatial,gl,ctx,program,buffer,texture,noise,quad,random:r,smooth})=>{
   const {sin,cos,PI,min,max,abs,floor}=Math,T=PI*2,S=min(w,h),seed=r(0,55),small=w<650;
   // Hand-drawn alphabet. Each quill stroke has a broad downstroke, a
   // return loop and a fine exit. The illuminated capitals have gold inlay.
@@ -30,6 +30,9 @@ ArmoryNature('scripture',({w,h,gl,ctx,program,buffer,texture,noise,quad,random:r
   const paper=document.createElement('canvas'),pen=paper.getContext('2d');
   paper.width=paper.height=1024;
   pen.lineCap='round';pen.lineJoin='round';
+  // Retain the span of each generated line so the nib and wet ink agree,
+  // including the illuminated initial and the shorter closing sentence.
+  const lines=Array.from({length:4},()=>[]);
   function manuscript(i){
     pen.save();pen.translate((i%2)*512,(i>>1)*512);pen.scale(1,.75);
     pen.strokeStyle='red';pen.lineWidth=1.8;
@@ -49,7 +52,7 @@ ArmoryNature('scripture',({w,h,gl,ctx,program,buffer,texture,noise,quad,random:r
     pen.beginPath();pen.arc(0,0,38,0,T);pen.stroke();pen.restore();
     for(let y=0;y<11;y++){
       let x=y===0?136:65;
-      const end=y===10?r(214,368):r(400,450);
+      const begin=x,end=y===10?r(214,368):r(400,450);
       pen.strokeStyle='#00ff00';pen.lineWidth=.088;
       while(x<end){
         const size=r(18,25);
@@ -57,6 +60,7 @@ ArmoryNature('scripture',({w,h,gl,ctx,program,buffer,texture,noise,quad,random:r
         pen.stroke(alphabet[floor(r(0,alphabet.length))]);pen.restore();
         x+=size*r(.66,.92)+(r(0,1)>.8?13:0);
       }
+      lines[i].push([(begin-3)/512,min(478,x+4)/512]);
     }
     pen.save();pen.translate(87,214);pen.scale(62,62);pen.strokeStyle='red';pen.lineWidth=.076;
     pen.stroke(alphabet[i]);pen.restore();
@@ -202,6 +206,7 @@ ArmoryNature('scripture',({w,h,gl,ctx,program,buffer,texture,noise,quad,random:r
     return (t,blade,list)=>{
       gl.useProgram(sky);gl.uniform1f(a.t,t);gl.uniform3f(a.blade,blade.x,blade.y,blade.height);quad(sky);
       gl.useProgram(folio);gl.enable(gl.DEPTH_TEST);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,elements);
       gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.enableVertexAttribArray(attr);gl.vertexAttribPointer(attr,2,gl.FLOAT,false,0,0);
       for(const f of list){
         gl.uniform4f(b.pos,f.x,f.y,f.z,f.size);
@@ -306,5 +311,116 @@ ArmoryNature('scripture',({w,h,gl,ctx,program,buffer,texture,noise,quad,random:r
     }
   }
   const paint=gl?renderer():fallback;
-  return (t,b)=>{paint(t,b,pose(t,b));script(t,b);};
+  const tome=gl&&actor(`
+    void deform(inout vec3 p,inout mat3 R,inout float energy){
+      vec3 seam=vec3(.009,p.y,.061-.282*p.y);
+      float flap=smoothstep(.005,.08,abs(p.x-.009));
+      R=yaw(-sign(p.x-.009)*motion.x*flap);
+      p=R*(p-seam)+seam;
+      p.x+=.033*sin(t*5.4+point.y*14.)*(1.-smoothstep(-.47,-.376,p.y));
+      if(motes!=0){
+        float n=hash(point),age=clamp((light.x-point.y+n*.19)*1.69,0.,1.);
+        p+=age*vec3(.73*sin(48.*n),.68+.31*n,.44*cos(63.*n));
+        energy=step(.928,n)*sin(3.14159*age);gl_PointSize=1.2+4.3*fract(87.*n);
+      }
+    }`,`
+    uniform sampler2D manuscript;
+    vec3 sparks(){return vec3(1.,.58,.17);}
+    vec4 shade(){
+      vec3 sun=normalize(vec3(-.58,.91,.62));
+      float pageX=local.x-.012,side=sign(pageX);
+      vec2 uv=vec2((abs(pageX)-.028)/.275,(.411-local.y)/.674);
+      if(side<0.)uv.x=1.-uv.x;
+      float sheet=step(.0,min(uv.x,uv.y))*step(max(uv.x,uv.y),1.)*smoothstep(.041,.105,local.z+.282*local.y);
+      vec3 mark=texture2D(manuscript,.5*(clamp(uv,.001,.999)+vec2(step(.0,side),light.y)),-.72).rgb*sheet;
+      float row=floor((uv.y*682.-184.)/37.);
+      float line=side<0.?motion.z-row:motion.y-row;
+      float wet=line-uv.x;
+      float ink=mark.g*1.72*smoothstep(-.02,.043,wet);
+      float seal=mark.b*motion.w;
+      float wax=1.-smoothstep(.067,.087,length((uv-vec2(.762,.864))*vec2(1.,1.33)));
+      mark.r*=1.-wax*(1.-motion.w);
+      float fiber=noiseAt(local.xy*126.).g;
+      float n=dot(N,sun);
+      vec3 c=albedo*vec3(1.,.926,.776)*(.41+.71*max(.0,n)+.103*fiber);
+      vec3 aurum=vec3(1.,.57,.146);
+      c+=aurum*(.34*rim+.62*spec(sun,39.))*(1.-.72*sheet);
+      c*=1.-.33*bell(pageX*24.);
+      c=mix(c,vec3(.114,.031,.018),sat(ink));
+      c=mix(c,vec3(.54,.021,.008),seal);
+      c=mix(c,aurum*(.59+.46*cos(local.y*22.+t*4.)),sat(mark.r*1.53));
+      c+=aurum*(mark.g*bell(9.*wet)*.95+bell((local.y-light.z)*16.)*sheet*.21);
+      float cut=local.y-light.x+.171*noiseAt(local.xy*14.).r;
+      c+=vec3(1.,.52,.087)*bell(cut*38.)*1.97;
+      return vec4(c,smoothstep(-.026,.033,cut)*swordGap(.036,.226,.111));
+    }`)('scripture-codex');
+  const feather=gl&&actor(`
+    void deform(inout vec3 p,inout mat3 R,inout float energy){
+      // Pivot at the actual tip of the fountain nib rather than the feather's centre.
+      p-=vec3(-.48836,-.42238,.15864);
+      p.z+=smoothstep(.43,1.02,p.x)*.044*sin(t*7.3+motion.x+p.x*3.8);
+    }`,`
+    vec3 sparks(){return vec3(.0);}
+    vec4 shade(){
+      vec3 key=normalize(vec3(.47,.84,.621));
+      float metal=1.-smoothstep(-.28,-.18,local.x);
+      vec3 c=albedo*(.52+.41*max(.0,dot(N,key)))*vec3(1.,.932,.819);
+      c+=vec3(1.,.82,.54)*(.32*spec(key,18.)+.82*metal*spec(key,89.)+.113*rim);
+      c+=vec3(1.,.54,.067)*bell(19.*(local.x+.482))*(.6+light.x);
+      return vec4(c,swordGap(.031,.224,.111));
+    }`)('scripture-quill');
+  const leaf=floor(r(0,2)),start=r(2.06,2.29),width=min(w*(w<h?.328:.351),h*.496);
+  const bookSide=Math.random()<.5?-1:1;
+  spatial([[0,0],[1.02,bookSide*.27],[1.76,bookSide*.34],[3.2,bookSide*.17],
+    [4.84,bookSide*.27],[5.56,bookSide*.13],[6.44,-bookSide*.18],[8.6,-bookSide*.13],
+    [9.29,bookSide*.35],[10.08,-bookSide*.23],[12,0]]);
+  function prophecy(t,b){
+    if(!tome||t<.41||t>11.53)return;
+    const focal=max(w,h)*1.57,open=smooth((t-.4)/1.94),leave=smooth((t-8.31)/2.89);
+    const flap=.86*(1-open)+.91*leave+.061+.043*sin(2.16*t+seed);
+    const x=b.x+bookSide*(w*(.157+.084*open)+(w<h?.011:.018)*S*sin(t*1.09+seed));
+    const y=h*(.751-.172*open-.135*leave)+.028*S*cos(1.93*t+seed);
+    const at=[x,y,S*(.11+.065*sin(t+seed)+.14*open),width*(.46+.54*open)];
+    const pose=[bookSide*(-.216+.63*(1-open)+.197*sin(t*1.13+seed)+.66*leave),
+      .067-.63*(1-open)+.127*cos(1.86*t),bookSide*(.123+.097*sin(t*.83+seed)-.44*(1-open))+.39*leave,1];
+    const time=max(0,(t-start)*10.78/(8.12-start)),row=min(floor(time),10),u=min(1,time-row);
+    const span=smooth(u/.78),returning=row===10?0:smooth((u-.78)/.22);
+    const rows=lines[2*leaf+1],[from,to]=rows[row];
+    const head=from+span*(to-from),ink=row+head+.016;
+    const stamp=smooth((t-8.12)/.247),seal=smooth((t-8.31)/.156);
+    const burn=-.693+1.42*smooth((t-8.83)/2.37);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    const seen=tome(t,b,at,pose,[flap,ink,(t-1.29)*3.09,seal],[burn,leaf,.37-.052*row,0],
+      open*smooth((11.4-t)/1.15),focal,t>8.92);
+    if(!seen||!feather)return;
+    const vx=head+(rows[min(10,row+1)][0]-head)*returning;
+    const vy=(204+37*(row+returning)+6.7*sin(u*9*T+.07*row)*sin(PI*u))/682;
+    const px=.04+.275*(vx*(1-stamp)+.762*stamp),py=.411-.674*(vy*(1-stamp)+.864*stamp);
+    const z=.074-.282*py+.045*smooth((px-.07)/.132);
+    const swing=flap*smooth((px-.014)/.075);
+    const hZ=.061-.282*py;
+    const ax=.009+(px-.009)*cos(swing)-(z-hZ)*sin(swing);
+    const az=hZ+(z-hZ)*cos(swing)+(px-.009)*sin(swing);
+    const [sx,sy,m]=landmark(at,pose,focal,ax,py,az);
+    const lift=smooth((t-8.51)/1.26),hover=1-smooth((t-1.04)/(start-1.03));
+    const penX=sx+bookSide*width*(.16*hover-.38*lift),penY=sy-width*(.041*sin(PI*returning)+.05*sin(PI*stamp)+.174*hover+.86*lift);
+    const penZ=focal*(1-at[3]/m)+width*(.021+.065*sin(PI*stamp)+.19*hover+.16*lift);
+    const bank=(bookSide>0?1.01:.29)+.088*sin(6.8*t+seed)+.096*cos(T*u)+.039*sin(8*T*u);
+    const pen=feather(t,b,[penX,penY,penZ,.642*width],[.113*cos(t*1.66),.36,bank,1],
+      [seed,0,0,0],[seal,0,0,0],seen*smooth((t-.86)/.84)*smooth((9.6-t)/.96),focal);
+    if(!pen)return;
+    ctx.globalCompositeOperation='lighter';
+    const rad=m*(.064+.048*sin(u*34.)**4+.23*seal*(1-lift));
+    ctx.globalAlpha=pen*.92;ctx.drawImage(light,penX-rad,penY-rad,2*rad,2*rad);
+    for(let i=0;i<34;i++){
+      const f=(i/34+t*.976)%1,theta=f*5.7+i+seed;
+      const xx=penX+m*f*.14*sin(theta),yy=penY-m*f*(.091+.17*sin(i)**2);
+      ctx.globalAlpha=pen*(1-f)*.92;ctx.drawImage(light,xx-5,yy-5,10,10);
+    }
+  }
+  return (t,b)=>{
+    paint(t,b,pose(t,b));
+    prophecy(t,b);
+    script(t,b);
+  };
 });

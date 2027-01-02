@@ -1,6 +1,6 @@
 // XXII · 군체의 군주
 'use strict';
-ArmoryNature('swarm',({w,h,ctx,gl,random:r,smooth,program,buffer,noise,quad})=>{
+ArmoryNature('swarm',({w,h,actor,landmark,spatial,ctx,gl,random:r,smooth,program,buffer,noise,quad})=>{
   const {sin,cos,min,max,hypot,PI,atan2}=Math;
   const tau=PI*2,S=min(w,h),seed=r(0,56),sign=Math.random()<.5?-1:1;
   const skyVertex=`
@@ -365,7 +365,7 @@ ArmoryNature('swarm',({w,h,ctx,gl,random:r,smooth,program,buffer,noise,quad})=>{
     home:r(.23,.81),away:r(7.6,10.3)
   }));
   const pollen=Array.from({length:w<680?154:311},()=>({x:r(0,w),y:r(0,h),a:r(0,tau),d:r(.3,1.64)}));
-  function position(p,t,b){
+  function position(p,t,b,royal){
     const u=t-p.birth,l=p.lane,phi=p.phase,s=p.axis;
     const orbit=l*2.24+u*(l%2?-.98:1.14)*p.speed;
     const f=orbit+.24*sin(phi+t*1.99),z=.5+.5*cos(f);
@@ -377,15 +377,106 @@ ArmoryNature('swarm',({w,h,ctx,gl,random:r,smooth,program,buffer,noise,quad})=>{
       x=w*(.5+s*(.289+.089*sin(swing*2.3)+.045*cos(u*3+phi)));
       y=h*(.238+.254*k+.125*cos(swing*2.5)+.027*sin(u*5.4+phi));
     }
+    if(royal){
+      // Individuals veer around the queen, a ripple arriving later in the outer ranks.
+      const dx=x-royal.at[0],dy=y-royal.at[1],d=hypot(dx,dy)/S;
+      const wave=strike(t-d*.48),radial=smooth((.42-d)/.34);
+      const shift=royal.opacity*(.39*radial+.23*wave)/(d+.153);
+      x+=shift*(dx-.64*sign*dy);y+=shift*(dy+.64*sign*dx);
+    }
     return {x:b.x+(x-b.x)*a,y:(b.y+p.home*b.height)*(1-a)+a*y,z,a};
   }
+  // The fourth normal component tags the two connected wing surfaces. They
+  // overlap the legs in projection, so a height threshold alone tears the mesh.
+  const queen=gl&&actor(`
+    void deform(inout vec3 p,inout mat3 R,inout float energy){
+      float x=abs(p.x),side=sign(p.x),wing=step(.5,-normal.w);
+      float beat=motion.x-.53*x+.058*side;
+      float hinge=wing*smoothstep(.081,.111,x);
+      if(normal.w<0.){
+        vec3 lock=vec3(.08*side,.173,0.);
+        float sweep=.79*sin(beat)-.048+.07*motion.y;
+        float flex=(.48-p.y)*cos(beat-.57);
+        R=roll(side*hinge*(.17*cos(beat)-.19))*yaw(side*sweep*hinge)*pitch(.56*flex*hinge);
+        p=R*(p-lock)+lock;
+        p.z+=hinge*(.031+.047*x)*sin(beat-.7)*smoothstep(.154,.448,x);
+      }else{
+        float leg=smoothstep(.08,.12,x)*(1.-smoothstep(.067,.12,p.y));
+        float feeler=smoothstep(.318,.37,p.y);
+        float head=smoothstep(.225,.28,p.y);
+        float tail=(1.-smoothstep(-.156,.071,p.y))*(1.-leg);
+        mat3 wag=yaw(leg*side*.27*cos(t*7.+side+motion.z));
+        mat3 probe=roll(feeler*side*.15*sin(t*9.7+side));
+        vec3 pin=vec3(0.,.309,.0);
+        p=probe*(p-pin)+pin;
+        mat3 curl=pitch(tail*(-.24+.53*motion.y+.078*sin(5.*t))+.09*head*cos(6.*t+motion.z));
+        R=curl*wag*probe;p=curl*wag*p;
+      }
+      if(motes!=0){
+        float n=hash(point);
+        float age=fract(t*.89+n*20.);
+        p+=age*vec3(cos(123.*n)*.62,-.66+.16*sin(111.*n),sin(62.*n)*.53);
+        gl_PointSize=1.1+fract(91.*n)*3.;
+        energy=step(.978,n)*sin(3.141593*age)*.73;
+      }
+    }`,`
+    vec3 sparks(){return vec3(1.,.51,.08);}
+    vec4 shade(){
+      vec3 sun=normalize(vec3(-light.x,.76,.37));
+      vec3 back=normalize(vec3(light.x,.23,-.87));
+      vec3 honey=vec3(1.,.54,.105);
+      float x=abs(local.x);
+      float wing=smoothstep(.089,.12,x)*smoothstep(.075,.108,local.y)*(1.-smoothstep(.32,.34,local.y));
+      float chitin=smoothstep(.061,.2,albedo.r-albedo.b);
+      float eye=bell(length((vec3(x,local.yz)-vec3(.048,.294,.049))*vec3(42.,38.,30.)));
+      float edge=dot(N,sun);
+      vec3 c=albedo*vec3(1.,.92,.78)*(.49+.67*max(.0,edge));
+      c+=honey*(.105+.34*light.y)*chitin+.4*honey*rim*rim;
+      c+=vec3(1.,.89,.72)*(.26*spec(sun,16.)+1.34*spec(sun,105.)+.79*spec(back,61.));
+      c+=vec3(.094,.77,.68)*(eye*(.34+.36*light.y)+.132*rim);
+      vec3 film=.5+.5*cos(vec3(.0,2.094,4.19)+10.*dot(N,V)+local.x*9.+motion.x);
+      c+=wing*(film*.31+vec3(.42,.27,.092)*abs(dot(N,back)));
+      float veil=wing*sat(.37+.25*albedo.r-.23*rim);
+      return vec4(c,swordGap(.046,.235,.128)*(1.-veil));
+    }`)('swarm-queen');
+  const arrival=r(1.29,1.63),sway=r(.06,.12),rate=r(31,36);
+  const strike=t=>Math.exp(-((t-4.26)**2)/.071)+.63*Math.exp(-((t-4.97)**2)/.036)+Math.exp(-((t-8.87)**2)/.051);
+  spatial([[0,0],[.51,-sign*.16],[1.66,.28*sign],[3.02,sign*.46],[4.27,.2*sign],
+    [4.96,-sign*.21],[6.96,-sign*.43],[8.88,-sign*.22],[10.2,sign*.36],[12,0]]);
+  function court(t,b){
+    const settle=smooth((t-arrival)/2.23),cross=smooth((t-5.05)/1.62),escape=smooth((t-9.16)/1.76);
+    const flank=sign*(1-2*cross);
+    const surge=strike(t),dip=sin(cross*PI);
+    const pulse=cos(2.81*t+seed),noise=.012*cos(11.7*t)+.006*cos(17.41*t+seed);
+    const x=b.x+flank*(w*(.26+.17*(1-settle))+.061*S*pulse)+S*(.016*sin(6.1*t+seed)+noise);
+    const y=h*(.076+.382*settle+.31*dip-.61*escape)+S*(sway*sin(t*2.09+seed)+.034*cos(t*5.32)+.064*surge+noise);
+    const focal=max(w,h)*1.61,z=-.51+.56*settle-.62*dip+.14*escape+.092*surge;
+    const size=min(w*.546,h*.65)*(.41+.59*settle-.56*dip+.3*escape);
+    const pose=[-.47*flank+.26*pulse,.44+.31*surge+.24*sin(1.82*t+seed),
+      flank*(.49+.18*cos(3.12*t))+sign*dip*1.55+.093*cos(t*5.11+seed),1];
+    return {at:[x,y,z*focal,size],pose,focal,surge,opacity:smooth((t-arrival)*1.56)*smooth((11.12-t)*1.84)};
+  }
+  function monarch(t,b,field){
+    if(!queen||field.opacity<=.001)return;
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    const {at,pose,focal,surge,opacity}=field;
+    const wing=t*rate+seed+2.83*sin(t*2.78+seed);
+    const seen=queen(t,b,at,pose,[wing,surge,seed,0],[sign,surge,0,0],opacity,focal,true);
+    if(!seen)return;
+    const [x,y,k]=landmark(at,pose,focal,.007,.115,.072);
+    ctx.save();ctx.globalCompositeOperation='lighter';
+    const s=k*(.48+.25*surge),glow=ctx.createRadialGradient(x,y,0,x,y,s);
+    glow.addColorStop(0,'#ffcf71');glow.addColorStop(.25,'#ffac33a5');glow.addColorStop(1,'#ef740900');
+    ctx.globalAlpha=seen*(.055+.13*surge);ctx.fillStyle=glow;ctx.fillRect(x-s,y-s,2*s,2*s);
+    ctx.restore();
+  }
   return (t,b)=>{
-    const bees=[];
+    const bees=[],royal=queen?.ready?.()?court(t,b):null,nextRoyal=royal?court(t+.049,b):null;
     for(const p of swarm){
       if(t<p.birth)continue;
-      const {x,y,z,a}=position(p,t,b);
+      const {x,y,z,a}=position(p,t,b,royal);
       if(a<.005)continue;
-      const next=position(p,t+.049,b);
+      const next=position(p,t+.049,b,nextRoyal);
       const big=p.lead,size=S*(big?.069+.071*z:.007+.043*z*z*(.46+.54*p.depth))*(.31+.69*a);
       const roll=p.tilt+.59*sin(t*2.62+p.phase);
       const wanted=atan2(next.y-y,next.x-x);
@@ -398,6 +489,7 @@ ArmoryNature('swarm',({w,h,ctx,gl,random:r,smooth,program,buffer,noise,quad})=>{
       bees.push(p);
     }
     bees.sort((a,b)=>a.z-b.z);paint(t,b,bees);
+    if(royal)monarch(t,b,royal);
     ctx.globalCompositeOperation='lighter';
     ctx.fillStyle='#ffe7a2';
     for(const p of pollen){

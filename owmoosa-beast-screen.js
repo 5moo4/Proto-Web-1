@@ -1,12 +1,12 @@
 // XVIII · 황금늑대의 포효
 'use strict';
-ArmoryNature('beast',({w,h,ctx,gl,random:r,smooth,program,buffer,texture,noise,quad,invalidate})=>{
+ArmoryNature('beast',({w,h,actor,landmark,spatial,ctx,gl,random:r,smooth,program,buffer,texture,noise,quad,invalidate})=>{
   if(gl&&location.protocol==='file:')return null;
   const {sin,cos,PI,min,max,exp,hypot}=Math;
   const unit=min(w,h),seed=r(0,60),hand=Math.random()<.5?-1:1;
   // Local X always points from the spirit's mane towards the opposite wall.
   const size=min(w*.61,h*r(.64,.77)),offset=r(.012,.038),lift=r(-.054,.01);
-  const first=r(2.91,3.47),second=r(6.54,7.45);
+  const first=r(3.07,3.42),second=r(6.85,7.26);
   const pulse=(d,k)=>exp(-d*d/(k*k));
   const aspect=1122/1402;
   const wolf=new Image();
@@ -352,6 +352,120 @@ ArmoryNature('beast',({w,h,ctx,gl,random:r,smooth,program,buffer,texture,noise,q
       glow(b.x+H*.09*sin(angle)*hand,b.y+(.86-.61*u)*H,H*.046,H*.035,sin(PI*u)*(.33+.28*cos(angle)));
     }
   }
+  // The pack answers the first call. Each limb is rotated from its own
+  // shoulder / hip, then folded at the carpus or hock on the return stroke.
+  const runner=gl&&actor(`
+    void deform(inout vec3 p,inout mat3 R,inout float energy){
+      float gait=motion.x,phase=motion.y,howl=motion.z,jump=motion.w;
+      float tail=normal.w<0.?1.:smoothstep(.315,.413,-p.z)*(1.-smoothstep(.046,.074,abs(p.x)));
+      float front=step(0.,p.z),side=sign(p.x);
+      float leg=(1.-tail)*smoothstep(-.026,.119,-p.y)*smoothstep(.086,.16,abs(p.z));
+      float cycle=phase+front*3.37+side*.63;
+      float knee=mix(-.214,-.18,front);
+      float bend=mix(.89,-.82,front)*max(0.,sin(cycle))*gait+.35*jump;
+      float stretch=front*2.-1.;
+      mat3 fold=pitch(bend*leg*smoothstep(.0,.053,knee-p.y));
+      vec3 joint=vec3(0.,knee,mix(-.32,.195,front));
+      p=fold*(p-joint)+joint;
+      mat3 stepR=pitch(leg*(.67*gait*cos(cycle)-stretch*(.64*jump+.057*howl)));
+      joint=vec3(0.,.02,mix(-.239,.192,front));
+      p=stepR*(p-joint)+joint;
+      R=stepR*fold;
+      float tuft=tail*smoothstep(.293,.474,-point.z);
+      mat3 brush=yaw(.29*tuft*sin(3.1*t+point.z*8.+light.z))*pitch(tuft*(.13*cos(4.3*t)+gait*.44+jump*.58));
+      joint=vec3(0.,.078,-.27);
+      p=brush*(p-joint)+joint;R=brush*R;
+      float neck=smoothstep(.172,.33,point.z)*smoothstep(.025,.177,point.y);
+      float lower=smoothstep(.374,.432,point.z)*(1.-smoothstep(.205,.233,point.y));
+      mat3 jaw=pitch(lower*(.22*howl-.115+.052*sin(6.*t+light.z)));
+      joint=vec3(0.,.2,.359);p=jaw*(p-joint)+joint;
+      mat3 look=yaw(neck*light.y)*pitch(neck*(.33+.043*cos(3.*t)-.6*howl+.084*gait*cos(2.*phase)));
+      joint=vec3(0.,.119,.222);p=look*(p-joint)+joint;R=look*jaw*R;
+      p.y+=smoothstep(-.135,.16,point.y)*(.009*sin(4.1*t)+.012*howl);
+      if(motes!=0){
+        float r=hash(point),age=clamp((light.w-point.z)*1.23+.33*r,0.,1.);
+        p+=vec3((r-.5)*.54,.46+.24*sin(r*59.),-.74)*age;
+        energy=step(.948,r)*sin(3.14159*age);
+        gl_PointSize=1.4+3.45*fract(r*53.);
+      }
+    }`,`
+    vec3 sparks(){return vec3(1.,.43,.059);}
+    vec4 shade(){
+      vec3 key=normalize(vec3(-light.x,.9,.54));
+      vec3 back=normalize(vec3(light.x,.71,-.86));
+      vec3 fire=vec3(1.,.435,.097);
+      float n=dot(N,key),hue=motion.z;
+      float edge=local.z-light.w+noiseAt(local.zy*14.+.4*local.x).r*.185;
+      float iris=length((vec3(abs(local.x),local.yz)-vec3(.034,.275,.397))*vec3(1.,1.16,.86));
+      float mantle=noiseAt(vec2(local.z*25.-t*1.2,local.y*94.)).b;
+      vec3 fur=albedo*vec3(1.08,.85,.61)*(.53+.61*max(n,0.)+.13*mantle);
+      fur+=vec3(1.,.94,.81)*spec(key,31.)*.24;
+      fur+=fire*(rim*rim*(.36+.49*hue)+max(.0,dot(N,back))*(.57+.46*mantle));
+      fur+=vec3(1.,.67,.23)*(1.8*bell(edge*17.)+bell(iris*111.)*(1.7+hue));
+      float dust=smoothstep(-.34,-.253,local.y);
+      return vec4(fur,(.78+.22*dust)*smoothstep(-.025,.084,edge)*swordGap(.036,.195,.117));
+    }`)('beast-wolf');
+  const runIn=first-r(1.21,1.45),angle=r(1.03,1.28),stride=r(11.3,12.8),ledge=r(.784,.835);
+  // Two fixed patches of suspended cinders. They stay on the ledge after
+  // take-off instead of following the paws into the air.
+  const embers=Array.from({length:w<640?64:136},(_,i)=>({
+    rear:i%2,delay:r(-.14,.16),phase:r(0,2*PI),span:r(.47,1.18),
+    vx:r(-.24,.26),vy:r(.034,.166),size:r(.0028,.0078)
+  }));
+  function footfall(t,at,pose,focal,arrive,opacity){
+    const soil=opacity*arrive*smooth((10.01-t)/1.5);
+    if(soil<.002)return;
+    const patches=[landmark(at,pose,focal,0,-.344,.249),landmark(at,pose,focal,0,-.344,-.283)];
+    const impact=pulse(t-second+1.76,.38)+pulse(t-8.37,.32);
+    for(const [x,y,m] of patches){
+      glow(x,y,m*.264,m*.087,soil*(.3+.39*impact));
+      glow(x,y,m*.142,m*.019,soil*(.26+.26*impact));
+    }
+    for(const p of embers){
+      const [x,y,m]=patches[p.rear];
+      const wind=hand*p.vx,f=(t/p.span*.37+p.phase)%1;
+      const shine=soil*sin(PI*f)*(.29+.46*sin(p.phase*3+4*t)**4);
+      const u=x+m*(wind*.61+.051*sin(p.phase+f*6)),v=y-m*(p.vy*f*.68+.008*sin(6*f+p.phase));
+      const d=m*p.size;
+      if(p.size>.0068)glow(u,v,d*15,d*7,shine*.106);
+      glow(u,v,d,d,shine);
+      const age=(t-(t<7.64?second-1.84:8.2)+p.delay)/p.span;
+      if(age<=0||age>=1)continue;
+      const s=soil*sin(PI*age)**.7;
+      const xx=x+m*(wind*(age+.13)+hand*age*(t<7.64?.08:-.161));
+      const yy=y-m*(3.87*p.vy*age*(1.-age)-.021*cos(p.phase));
+      glow(xx,yy,1.41*d,1.81*d,s);
+      if(p.size>.0061)glow(xx,yy,d*9,d*8,.16*s);
+    }
+  }
+  spatial([[0,0],[1.32,-hand*.27],[first,-hand*.36],[4.43,hand*.36],[second,hand*.2],
+    [8.27,-hand*.18],[9.98,hand*.47],[12,0]]);
+  function answer(t,b){
+    if(!runner||t<runIn||t>10.72)return;
+    const arrive=smooth((t-runIn)/(second-1.51-runIn)),jump=smooth((t-8.18)/2.12);
+    const cry=pulse(t-second-.07,.65),bound=sin(PI*jump),crouch=pulse(t-8.12,.32);
+    const speed=smooth(arrive*9)*smooth((1-arrive)*4),phase=stride*t+seed;
+    const focal=max(w,h)*1.48,scale=min(w*.448,h*.699);
+    const depth=-.96*(1-arrive),forward=depth+jump*.205;
+    const path=.145+.15*arrive+.056*sin(arrive*PI);
+    const height=scale*(.62+.38*arrive+.37*jump)/(1-forward);
+    const groundY=h*(.596+(ledge-.596)*arrive-(w<h?.1*arrive:0));
+    const edgeX=w*(.5+hand*path),x=edgeX+hand*w*.078*jump;
+    const y=groundY-height*((.335-.109*jump)+speed*(.028-.039*cos(2*phase))+.071*bound-.035*crouch);
+    const at=[x,y,focal*forward,height*(1-forward)];
+    const pose=[hand*(.21-angle*arrive+1.5*jump),.035*sin(2*phase)*speed-.137*bound,.034*hand*bound,1];
+    const dissolve=-.7+1.39*smooth((t-9.04)/1.38);
+    const edge=max(.681-1.38*smooth((t-runIn)/1.52),dissolve);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    const shown=runner(t,b,at,pose,[speed,phase,cry,bound],[hand,hand*(.21+.16*sin(t*1.84+seed)-.28*cry),seed,edge],
+      smooth((t-runIn)*2)*smooth((10.72-t)/.85),focal,t>9.06||t<runIn+1.5);
+    if(!shown)return;
+    ctx.globalCompositeOperation='lighter';
+    const anchor=[edgeX,groundY-scale*.335/(1-depth),focal*depth,scale];
+    footfall(t,anchor,[pose[0]-hand*1.5*jump,0,0,1],focal,arrive,shown);
+    const [u,v,m]=landmark(at,pose,focal,0,.18,.314);
+    glow(u,v,m*.25,m*.264,shown*(.082+.23*cry));
+  }
   return (t,b)=>{
     const power=pulse(t-first,.44)+pulse(t-second,.56);
     const gather=smooth(t/3.13),recede=smooth((t-8.34)/2.48);
@@ -361,6 +475,7 @@ ArmoryNature('beast',({w,h,ctx,gl,random:r,smooth,program,buffer,texture,noise,q
       -.041+.036*sin(t*1.49+seed)-power*.131,-.144+.232*power+.048*cos(t*3.9)];
     const sword={x:b.x-.033*b.width,y:b.y,height:b.height};
     paint(t,sword,power,x,y,angles);
+    answer(t,sword);
     motes(t,sword,power,x,y);
   };
 });
