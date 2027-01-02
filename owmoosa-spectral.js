@@ -70,7 +70,11 @@
       float line=bell((flow.y+.32*r.x+.085*hairs.y)*13.);
       float glow=fog*(.27+.3*line+.39*max(0.,r.y));
       glow+=column*.37+braid*bell(p.y*2.7)*(.27+.32*r.y);
-      glow*=smoothstep(.006,.041,x)+.16;
+      float flash=bell((t-2.25)*5.)+.87*bell((t-3.95)*4.)+.8*bell((t-5.85)*5.)
+                  +bell((t-7.63)*4.)+bell((t-9.43)*5.);
+      float flare=bell((p.y+.272)*24.);
+      glow=(glow+flash*(.31*flare*bell(x*3.)+.36*braid*bell(p.y*3.)))*(smoothstep(.009,.042,x)+.1);
+      glow+=flash*flare*bell(x*20.)*.31;
       vec3 tint=vec3(.31,.82,1.)*glow+vec3(.45,.28,.18)*glow*glow;
       float a=(.42*wall+.34*fog)*fade+glow*.42;
       return vec4(tint+vec3(.008,.022,.041)*a,min(.93,a));
@@ -120,24 +124,186 @@
       float a=max(.88*anatomy,.62*emission);
       return vec4(tint+vec3(.006,.04,.072)*a,min(1.,a))*visibility;
     }
+    vec4 shroud(){
+      vec2 p=(pixel-head.xy)*vec2(head.w,1.)/head.z;
+      vec2 end=(source-head.xy)*vec2(head.w,1.)/head.z;
+      float k=clamp((p.y+.22)*.85,0.,1.);
+      vec2 q=vec2(p.x*3.6+k*p.y,p.y*2.+time*.56);
+      vec2 a=eddy(vec3(q+shape.y,time*.31));
+      vec2 b=eddy(vec3(q*2.43+a*2.56,shape.y+.46*time));
+      vec2 c=wind(vec3(q*9.+a*8.63+b*5.1,time*.67));
+      float n=a.x+.4*b.y+.19*c.x;
+      vec2 hood=p-vec2(.0,-.65);
+      float edge=length(hood+.24*a+.07*b);
+      float silk=bell(18.*(n-.05));
+      float collar=bell(5.8*(edge-.38))*(1.-bell(length(hood)*3.7));
+      float braid=bell(4.8*(p.x-k*k*end.x+.51*n+.15*sin(p.y*7.+time*2.1)));
+      float shroud=braid*bell((p.y-.55)*2.73);
+      float ribbon=bell(10.*(p.y+.12+.27*sin(p.x*4.+time*1.7)-n*.79))*bell(1.35*p.x);
+      float wisp=bell(13.*(edge-.45))*smoothstep(-.06,.61,a.x+.1*c.y);
+      float volume=(collar*.54+shroud*1.36+.65*ribbon)*(.31+.18*b.x+.23*a.y+.39*silk)+.38*wisp;
+      volume*=shape.w*(1.-smoothstep(.94,1.37,length(p*vec2(1.,.91))));
+      return vec4(vec3(.15,.69,.93)*volume+vec3(.33,.29,.19)*volume*volume,.39*volume);
+    }
     void main(){
-      if(spirit) gl_FragColor=wraith();
+      if(spirit&&shape.x<0.)gl_FragColor=shroud();
+      else if(spirit) gl_FragColor=wraith();
       else gl_FragColor=mist((pixel-blade.xy)/blade.z);
     }`;
 
-  function renderer(){
-    gl=veil.getContext('webgl',{alpha:true,premultipliedAlpha:true,antialias:false,depth:false});
-    if(!gl||gl.isContextLost()||!gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER,gl.HIGH_FLOAT)?.precision)return null;
-    const pipeline=gl.createProgram();
-    for(const [type,code] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]){
-      const shader=gl.createShader(type);
-      gl.shaderSource(shader,code);gl.compileShader(shader);
-      gl.attachShader(pipeline,shader);gl.deleteShader(shader);
+  // A bound spirit has two local pivots (neck and shoulders). The trailing
+  // cloth is advected more slowly and remains tethered to the steel.
+  const knightVertex=`
+    attribute vec3 position;
+    attribute vec4 normal;
+    attribute vec2 uv;
+    uniform vec2 view;
+    uniform vec4 origin,motion,pose,life;
+    uniform bool embers;
+    varying float mote;
+    uniform vec3 tether;
+    varying vec3 world,N,anatomy;
+    varying vec2 st;
+    varying float rough;
+    mat2 turn(float a){
+      float c=cos(a),s=sin(a);
+      return mat2(c,s,-s,c);
     }
-    gl.linkProgram(pipeline);
-    if(!gl.getProgramParameter(pipeline,gl.LINK_STATUS)){gl.deleteProgram(pipeline);return null;}
+    void main(){
+      vec3 p=position,n=normal.xyz;
+      mote=0.;
+      // Open the lower jaw as the whisper crests.
+      float jaw=smoothstep(.44,.53,p.y)*(1.-smoothstep(.55,.64,p.y))
+        *(1.-smoothstep(.051,.126,abs(p.x-.014)))*smoothstep(-.19,-.104,p.z);
+      p.y-=.036*jaw*(.45+.55*sin(5.7*motion.x));
+      anatomy=p;rough=normal.w;st=uv;
+      float time=motion.x,side=origin.w;
+      float arm=smoothstep(-.17,.30,p.z)*smoothstep(.08,.24,abs(p.x));
+      float raised=step(.0,-p.x);
+      vec3 shoulder=mix(vec3(.34,.39,-.26),vec3(-.32,.44,-.23),raised);
+      float reach=arm*(pose.y+(1.-raised)*.15*sin(time*2.3));
+      mat2 lift=turn(reach*(.62-.9*raised));
+      mat2 grasp=turn(arm*pose.z*(.5+raised));
+      p.yz=lift*(p.yz-shoulder.yz)+shoulder.yz;
+      n.yz=lift*n.yz;
+      p.xz=grasp*(p.xz-shoulder.xz)+shoulder.xz;
+      n.xz=grasp*n.xz;
+      float head=smoothstep(.43,.65,p.y)*(1.-smoothstep(.12,.25,abs(p.x)))*(1.-arm);
+      mat2 yaw=turn(head*pose.x);
+      mat2 nod=turn(head*pose.w);
+      p.xz=yaw*(p.xz-vec2(.022,-.33))+vec2(.022,-.33);
+      n.xz=yaw*n.xz;
+      p.yz=nod*(p.yz-vec2(.50,-.28))+vec2(.50,-.28);
+      n.yz=nod*n.yz;
+      float tail=1.-smoothstep(-.88,.22,position.y);
+      float wave=time*3.4+7.*p.y+4.*p.x+2.7*p.z;
+      p.xz+=tail*(vec2(.155,.085)*sin(wave)+.046*cos(2.3*wave));
+      p.y+=.052*tail*cos(wave);
+      mat2 orbit=turn(motion.y),lean=turn(motion.z);
+      p.z+=.25;
+      p.xz=orbit*p.xz;n.xz=orbit*n.xz;
+      p.xy=lean*p.xy;n.xy=lean*n.xy;
+      p.x*=side;n.x*=side;
+      float depth=1.-p.z*motion.w;
+      world=p;
+      vec2 pixel=origin.xy+p.xy*vec2(1.,-1.)*origin.z/depth;
+      float pull=tail*tail*(.5+tether.z*.43);
+      pixel=mix(pixel,tether.xy,pull);
+      if(embers){
+        // Release sparks from the actual faltering surface, not a screen mask.
+        vec3 hash=fract(vec3(uv.xyx)*vec3(372.11,759.92,273.36));
+        hash+=dot(hash,hash.yzx+13.7);
+        vec3 key=fract((hash.xxy+hash.yzz)*hash.zyx);
+        float a=clamp((1.-life.y)*1.63-.47*key.x-.31*position.y+.13,0.,1.);
+        float spiral=sin(a*3.14159);
+        vec2 curl=vec2(.29*cos(7.8*a+key.x*6.28)+.19*key.y,
+                       (key.y-.72)*.71+.13*sin(key.z*6.28+11.*a));
+        vec2 goal=mix(tether.xy,vec2(tether.x,origin.y-origin.z*.5),key.x);
+        pixel=mix(pixel,goal,smoothstep(.0,1.,a))+spiral*origin.z*curl;
+        mote=spiral*smoothstep(.88,1.,key.z)*smoothstep(-.7,.12,position.y)*life.z;
+        gl_PointSize=clamp(.74+origin.z*(.004+.019*key.x*key.x)*spiral,1.,16.);
+        if(mote<.03)pixel=vec2(-900.);
+      }
+      world.xy=(pixel-origin.xy)*vec2(1.,-1.)*depth/origin.z;
+      N=n;
+      gl_Position=vec4((pixel/view*vec2(2.,-2.)+vec2(-1.,1.))*depth,-.43*p.z,depth);
+    }`;
+  const knightFragment=`
+    precision highp float;
+    uniform sampler2D field,patina;
+    uniform bool embers;
+    varying float mote;
+    uniform vec4 origin,motion,life;
+    varying vec3 world,N,anatomy;
+    varying vec2 st;
+    varying float rough;
+    vec2 air(vec3 p){
+      vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+      vec4 v=texture2D(field,(i.xy+f.xy+vec2(37.,17.)*i.z+.5)/256.);
+      return mix(v.rg,v.ba,f.z)-.5;
+    }
+    float lamp(vec2 q){return exp(-dot(q,q));}
+    void main(){
+      if(embers){
+        float glow=lamp((gl_PointCoord-.5)*4.);
+        gl_FragColor=vec4(vec3(.17,.66,.86)*glow+vec3(.64,.42,.24)*glow*glow,.0)*mote;
+        return;
+      }
+      vec3 v=anatomy;
+      vec3 q=world*vec3(5.8,2.9,4.3)+vec3(life.w,-motion.x*.79,motion.x*.24);
+      vec2 curl=air(q);
+      vec2 f=air(2.74*q+vec3(curl*2.71,curl.y));
+      vec2 streak=air(q*7.9+vec3(5.*curl+3.*f,0.));
+      float eddy=curl.x+.55*f.y+.23*streak.x;
+      float form=life.x-.48+.55*eddy+.45*v.y-.17*world.z-.23*abs(v.x);
+      float tear=life.y-.61+.54*eddy+.60*v.y+.15*world.z;
+      float density=min(form,tear);
+      float opacity=smoothstep(-.15,.18,density)*smoothstep(-.88,.18,v.y)*life.z;
+      if(opacity<.006)discard;
+      float edge=1.-smoothstep(.0,.27,density);
+      vec3 n=normalize(N);
+      vec3 eye=normalize(vec3(0.,0.,1./motion.w)-world);
+      if(dot(n,eye)<0.)n=-n;
+      vec3 l=normalize(vec3(-origin.w*1.26,.76+.74*sin(motion.x*1.65),.93)-world);
+      vec3 b=normalize(vec3(origin.w*.91,.65,-.42));
+      vec3 map=texture2D(patina,st).rgb;
+      float albedo=dot(map,vec3(.30,.58,.12));
+      float lambert=max(0.,dot(n,l));
+      float rim=pow(1.-max(0.,dot(eye,n)),2.7);
+      float spec=pow(max(0.,dot(reflect(-l,n),eye)),mix(52.,12.,rough));
+      float incise=pow(max(0.,dot(n,b)),2.3);
+      float veil=.33+.19*eddy+.29*streak.y;
+      float bones=smoothstep(.16,.59,albedo);
+      float shine=albedo*(.46+lambert*1.17+.31*incise)+.025*lambert;
+      shine+=(1.13-.83*rough)*spec*(.40+albedo);
+      shine+=incise*(.2+veil)+rim*(.35+.43*lambert+.30*f.x);
+      shine+=edge*(.49+veil)+(.1+.25*rim)*lamp(vec2(14.*(eddy+.15*f.x),0.));
+      // The two pale coals sit inside the sockets and turn with the skull.
+      vec2 left=(v.xy-vec2(-.015,.754))*vec2(41.,56.);
+      vec2 right=(v.xy-vec2(.089,.740))*vec2(41.,56.);
+      float sockets=(lamp(left)+lamp(right))*smoothstep(-.25,-.14,v.z)*(1.-smoothstep(.0,.16,v.z));
+      shine+=sockets*(2.21+.48*sin(motion.x*6.));
+      vec3 tint=mix(vec3(.07,.58,.81),vec3(.62,.95,1.),bones*.79);
+      vec3 color=vec3(.006,.027,.049)+shine*tint+vec3(.29,.14,.085)*shine*shine;
+      color+=vec3(.30,.84,.95)*(edge*.46+rim*.17);
+      float a=clamp(.76+.16*albedo+.06*rim+.1*f.x,.0,.96);
+      color+=vec3(.095,.29,.36)*lamp(vec2((eddy+.18*streak.y)*14.,2.*v.y))*.64;
+      color*=.83+.16*smoothstep(.09,.67,v.y)+.085*curl.y;
+      gl_FragColor=vec4(color,a)*opacity;
+    }`;
+
+  const prepare=armoryPipeline(veil,[[vertex,fragment],[knightVertex,knightFragment]]);
+  function renderer(){
+    const state=prepare();
+    if(!state)return null;
+    gl=state.gl;
+    const [pipeline,p]=state.programs;
+    const knight=p?{p,
+      attrs:Object.fromEntries(['position','uv','normal'].map(n=>[n,gl.getAttribLocation(p,n)])),
+      uniforms:Object.fromEntries(['view','origin','motion','pose','tether','field','patina','life','embers'].map(n=>[n,gl.getUniformLocation(p,n)]))
+    }:null;
     gl.useProgram(pipeline);
-    gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+    const plane=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,plane);
     gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([0,0,1,0,0,1,1,1]),gl.STATIC_DRAW);
     const attr=gl.getAttribLocation(pipeline,'vertex');
     gl.vertexAttribPointer(attr,2,gl.FLOAT,false,0,0);gl.enableVertexAttribArray(attr);
@@ -157,7 +323,90 @@
       const size=i?1:256;
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,size,size,0,gl.RGBA,gl.UNSIGNED_BYTE,i?new Uint8Array(4):noise);
     }
-    return Object.fromEntries(['view','rect','blade','shape','atlas','head','source','time','seed','spirit'].map(k=>[k,gl.getUniformLocation(pipeline,k)]));
+    return {pipeline,plane,attr,knight,...Object.fromEntries(['view','rect','blade','shape','atlas','head','source','time','seed','spirit'].map(k=>[k,gl.getUniformLocation(pipeline,k)]))};
+  }
+
+  function awaken(){
+    const active=program;
+    if(!active?.knight||active.mesh||active.loading)return;
+    active.loading=true;
+    loadArmoryRelic(gl,'soul-warden',2,()=>program===active).then(mesh=>{
+      if(!mesh||program!==active)return;
+      active.mesh=mesh;
+      if(scene){scene.arrival=performance.now();scene.still=false;}
+    }).catch(()=>{}).finally(()=>{active.loading=false;});
+  }
+
+  function apparition(t,knight){
+    const {w,h,size,seed}=scene;
+    const {side,peak,angle,drift,scale}=knight;
+    const age=t-peak;
+    if(age< -2.49||age>2.12)return null;
+    const rise=smooth((age+2.49)/2.29);
+    const rush=smooth((age+.96)/1.48);
+    const depart=smooth((age-.11)/2.04);
+    const sway=sin(t*1.29+angle);
+    const portrait=min(1,w/(h*.98));
+    const anchor=scene.anchor;
+    const height=min(w*.685,h*.69);
+    const reach=(.23+.071*rise+.021*sway)*min(w,h*1.75)*drift;
+    const x=anchor.x+side*(reach*(.34+.66*rise)-.04*size*rush+.105*size*depart);
+    const y=anchor.y+size*(.23-.135*rise-.066*depart+.023*cos(2.33*t+angle))+(1-portrait)*h*knight.lane;
+    const r=height*scale*(.325+.18*rise+.092*rush);
+    const power=smooth((age+2.38)/1.39)*smooth((2.03-age)/1.3);
+    const turn=.69-.68*smooth((age+2.2)/1.65)+.11*sway-.23*depart;
+    return {x,y,r,power,rise,rush,depart,side,turn,sway,age,seed:seed+angle};
+  }
+  function warband(t,cx,top,H){
+    if(!program?.mesh)return;
+    const {w,h}=scene;
+    const {knight,mesh,pipeline,plane,attr}=program;
+    const spirits=scene.knights.map(k=>apparition(t,k)).filter(Boolean);
+    if(!spirits.length)return;
+    const {uniforms:u,attrs:a}=knight;
+    const fade=scene.materialize;
+    gl.useProgram(knight.p);
+    gl.uniform2f(u.view,w,h);
+    gl.uniform1i(u.field,0);gl.uniform1i(u.patina,2);
+    mesh.bind(a.position,a.uv,a.normal);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    for(const ghost of spirits){
+      const {x,y,r,power,rise,rush,depart,side,turn,sway,age,seed}=ghost;
+      const appear=smooth((age+2.43)/1.89),vanish=1.-smooth((age-.08)/1.98);
+      const opacity=power*fade;
+      if(opacity<.003)continue;
+      gl.uniform1i(u.embers,0);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.uniform4f(u.origin,x,y,r,side);
+      gl.uniform3f(u.tether,cx,top+H*.71,1.-rush*.51);
+      gl.uniform4f(u.motion,t,turn,.13+.095*sway-.21*depart,.23+.167*rush);
+      gl.uniform4f(u.pose,-.21+.4*rise-.29*rush,-.44+.53*rush+.22*cos(t*2.31+seed),-.08+.24*rush+.089*sway,.19-.28*rise+.12*cos(t*2.73));
+      gl.uniform4f(u.life,1.2*appear,1.24*vanish,opacity,seed);
+      // A depth prepass prevents the cloak shining through the front plate.
+      gl.colorMask(false,false,false,false);mesh.draw();
+      gl.colorMask(true,true,true,true);mesh.draw();
+      if(vanish<.95){
+        gl.uniform1i(u.embers,1);
+        gl.disable(gl.DEPTH_TEST);
+        gl.drawArrays(gl.POINTS,0,mesh.points);
+        gl.enable(gl.DEPTH_TEST);
+      }
+      ctx.globalCompositeOperation='lighter';
+      glow(x-side*r*.03,y-r*.695,r*.43,opacity*.16);
+      glow(x-side*r*.24,y-r*.14,r*1.23,opacity*.17);
+      ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;
+    }
+    gl.disable(gl.DEPTH_TEST);
+    for(const key of Object.values(a))gl.disableVertexAttribArray(key);
+    gl.useProgram(pipeline);gl.bindBuffer(gl.ARRAY_BUFFER,plane);
+    gl.enableVertexAttribArray(attr);gl.vertexAttribPointer(attr,2,gl.FLOAT,false,0,0);
+    for(const {x,y,r,side,power,seed} of spirits){
+      gl.uniform4f(program.shape,-1,seed,0,power*fade);
+      gl.uniform4f(program.head,x,y,r,side);
+      gl.uniform2f(program.source,cx,top+.71*H);
+      quad(x-r*1.4,y-r*1.6,r*2.8,r*3.2);
+    }
   }
 
   function quad(x,y,w,h){
@@ -219,7 +468,13 @@
       const x=bx+side*drift*(ghost.reach*w+.05*size*sin(7*age+phase));
       const lift=ghost.lift*min(h,1.52*size)*(ghost.low?.51:.77);
       const y=by-drift*lift+drift*.074*size*sin(8*age+phase);
-      const alpha=smooth(age/.24)*smooth((1-age)/.34);
+      let weight=1;
+      if(program?.mesh){
+        const fade=scene.materialize;
+        weight-=fade*.28;
+        for(const k of scene.knights)if(k.side===side)weight-=.65*fade*smooth((t-k.peak+2.37)/.89)*smooth((k.peak+2.05-t)/.76);
+      }
+      const alpha=smooth(age/.24)*smooth((1-age)/.34)*max(0,weight);
       if(program){
         gl.uniform4f(program.head,x,y,scale,image[4]*side);
         gl.uniform2f(program.source,bx,by);
@@ -259,7 +514,7 @@
     const cx=rect.left+rect.width*.497,top=rect.top;
     ctx.clearRect(0,0,w,h);
     if(program){
-      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
       gl.uniform3f(program.blade,cx,top+H*.48,H);
       gl.uniform1f(program.time,t);
       gl.uniform1i(program.spirit,0);quad(0,0,w,h);
@@ -270,7 +525,10 @@
         glow(cx+.11*H*sin(11*p+t+scene.seed),top+p*H,H*.26,.066);
       }
     }
+    scene.materialize=scene.arrival&&!reduce.matches?smooth((performance.now()-scene.arrival)/490):1;
     apparitions(t,cx,top,H);
+    scene.anchor={x:cx,y:top+.50*H};
+    warband(t,cx,top,H);
     lights(t,cx,top,H);
   }
   function stop(){
@@ -281,20 +539,20 @@
   }
   function update(now){
     if(!scene)return;
-    const t=(now-scene.start)/1000;
+    const t=Math.max(0,(now-scene.start)/1000);
     if(document.hidden||t>=(reduce.matches?2.2:12)){stop();return;}
     frame=requestAnimationFrame(update);
     if(now-scene.last<16)return;
     scene.last=now;
     if(reduce.matches){
-      if(!scene.still){render(3.36);scene.still=true;}
+      if(!scene.still){render(3.88);scene.still=true;}
       screen.style.opacity=String(.72*smooth(t/.53)*smooth((2.2-t)/.74));
     }else{
       screen.style.opacity=String(smooth(t/.38)*smooth((12-t)/1.53));
       render(t);
     }
   }
-  function play(){
+  function play(event){
     stop();
     const img=document.querySelector('.weapon-card img[data-src$="/soul.webp"]');
     if(!img||!ctx||document.hidden)return;
@@ -304,7 +562,7 @@
     ctx.setTransform(sparks.width/w,0,0,sparks.height/h,0,0);
     if(!program&&location.protocol!=='file:')program=renderer();
     if(program){
-      const ratio=min(scale,sqrt(1010000/(w*h)));
+      const ratio=min(scale,sqrt(1620000/(w*h)));
       veil.width=Math.round(w*ratio);veil.height=Math.round(h*ratio);
       gl.viewport(0,0,veil.width,veil.height);
       gl.uniform2f(program.view,w,h);
@@ -324,6 +582,18 @@
       side:Math.random()<.5?1:-1,spread:random(.16,1.18),r:random(.64,2.5)
     }));
     scene={w,h,size,img,seed,particles,mask,flare,waves:spiritWaves(),start:performance.now(),last:0};
+    const hand=Math.random()<.5?1:-1;
+    scene.knights=[3.96,7.62,9.45].map((peak,i)=>({
+      side:i===1?-hand:hand,peak,drift:random(.87,1.05),
+      scale:random(.89,1.08)*(i===2?.8:1),lane:i===1?-.31:.30,angle:random(0,PI*2)
+    }));
+    if(event.detail&&!reduce.matches){
+      const side=hand*random(.19,.29);
+      event.detail.start=scene.start;
+      event.detail.pan=[[0,0],[.35,-side],[1.35,side*.38],[2.25,0],[3.3,side*.7],[4.05,side],
+        [5.85,-side*.41],[7.6,-side],[9.4,side],[10.8,-side*.27],[11.88,0]];
+    }
+    awaken();
     const pending=scene;
     function upload(){
       if(scene!==pending||!program||program.loaded)return;

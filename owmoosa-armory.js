@@ -1,3 +1,88 @@
+// Start linking as soon as the chosen script arrives. Defer blocking status
+// queries until playback so decoding and the double-tap window can overlap it.
+// Use the same path on a fresh context after GPU recovery.
+function armoryPipeline(canvas,pairs,antialias=true){
+  let pending;
+  function prepare(){
+    if(pending)return;
+    const gl=canvas.getContext('webgl',{alpha:true,depth:true,antialias,premultipliedAlpha:true});
+    if(!gl||gl.isContextLost()||!gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER,gl.HIGH_FLOAT)?.precision)return;
+    const programs=pairs.map(([vs,fs])=>{
+      const p=gl.createProgram();
+      for(const [type,source] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){
+        const s=gl.createShader(type);
+        gl.shaderSource(s,source);gl.compileShader(s);gl.attachShader(p,s);gl.deleteShader(s);
+      }
+      gl.linkProgram(p);
+      return p;
+    });
+    pending={gl,programs};
+  }
+  canvas.width=canvas.height=1;
+  canvas.addEventListener('webglcontextlost',()=>{pending=null;});
+  prepare();
+  return ()=>{
+    prepare();
+    if(!pending||pending.gl.isContextLost())return null;
+    const {gl,programs}=pending;
+    for(let i=0;i<programs.length;i++){
+      const p=programs[i];
+      if(p&&!gl.getProgramParameter(p,gl.LINK_STATUS)){
+        gl.deleteProgram(p);programs[i]=null;
+      }
+    }
+    return programs[0]?pending:null;
+  };
+}
+
+// Authored WebGL meshes are optional. Start loading them only for a playing
+// effect, and keep rendering mist / debris if the network is slow or offline.
+async function loadArmoryRelic(gl,name,unit,valid){
+  const url='./assets/armory/'+name+'-v1';
+  const img=new Image();
+  img.src=url+'.webp';
+  const [data]=await Promise.all([
+    fetch(url+'.bin').then(response=>{
+      if(!response.ok)throw new Error('Mesh unavailable');
+      return response.arrayBuffer();
+    }),
+    img.decode()
+  ]);
+  if(!valid()||gl.isContextLost())return;
+  // Little-endian: counts, packed SNORM16 position, UNORM16 UV,
+  // SNORM8 normal + roughness per vertex, then triangle indices.
+  const header=new DataView(data);
+  const size=header.getUint32(0,true)*14,count=header.getUint32(4,true);
+  if(!size||!count||count%3||data.byteLength!==8+size+count*2)throw new Error('Invalid mesh');
+  const old=gl.getParameter(gl.ACTIVE_TEXTURE);
+  const vertices=gl.createBuffer(),indices=gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER,vertices);
+  gl.bufferData(gl.ARRAY_BUFFER,new Uint8Array(data,8,size),gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,indices);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint8Array(data,8+size),gl.STATIC_DRAW);
+  gl.activeTexture(gl.TEXTURE0+unit);
+  const map=gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D,map);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+  gl.activeTexture(old);
+  return {
+    points:size/14,
+    bind(point,uv,normal){
+      gl.bindBuffer(gl.ARRAY_BUFFER,vertices);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,indices);
+      gl.enableVertexAttribArray(point);
+      gl.enableVertexAttribArray(uv);
+      gl.enableVertexAttribArray(normal);
+      gl.vertexAttribPointer(point,3,gl.SHORT,true,14,0);
+      gl.vertexAttribPointer(uv,2,gl.UNSIGNED_SHORT,true,14,6);
+      gl.vertexAttribPointer(normal,4,gl.BYTE,true,14,10);
+    },
+    draw(){gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_SHORT,0);}
+  };
+}
+
 (() => {
   'use strict';
   const weapons = [
@@ -150,7 +235,8 @@
     }
   }
   // Keep the version in the URL specific to each independently loaded effect.
-  const effectVersions={frost:36,flame:37,lightning:37,tempest:37,venom:37};
+  const effectVersions={frost:36,flame:37,lightning:37,tempest:37,venom:37,
+    soul:38,shadow:38,gravity:38,magnet:38,resonance:38};
   // The shared renderer runs first. Cache one registration per sword.
   function loadEffect(id){
     if(scripts.has(id))return scripts.get(id);
@@ -538,6 +624,9 @@
     stage.focus({preventScroll:true});
     paint();
     present(150);
+    // Only the selected effect gets this head start, not its neighbours.
+    const id=weapons[selected].id;
+    if(effectVersions[id]===38)loadEffect(id).catch(()=>{});
     if(document.fullscreenEnabled&&root.requestFullscreen&&!document.fullscreenElement){
       root.requestFullscreen().then(()=>{
         if(cinema)ownsFullscreen=true;
