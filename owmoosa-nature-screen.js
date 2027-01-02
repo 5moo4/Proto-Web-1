@@ -34,6 +34,8 @@ const ArmoryNature=(()=>{
     }
     gl.linkProgram(handle);
     if(!gl.getProgramParameter(handle,gl.LINK_STATUS)){
+      const log=(gl.getAttachedShaders(handle)||[]).map(s=>gl.getShaderInfoLog(s)).filter(Boolean);
+      console.warn('Armory material unavailable',gl.getProgramInfoLog(handle),...log);
       gl.deleteProgram(handle);
       return null;
     }
@@ -132,6 +134,164 @@ const ArmoryNature=(()=>{
       quad(p);
     };
   }
+  // One auxiliary pass for the large creatures and relics. Coordinates are
+  // world-space pixels, positive Y up. Texture unit 3 holds the current atlas.
+  function actorPass(playback,deform,material){
+    const vertex=`
+    precision highp float;
+    attribute vec3 point;
+    attribute vec2 mapUV;
+    attribute vec4 normal,tangent;
+    uniform vec2 view;
+    uniform vec4 at,pose,motion,light;
+    uniform float t,focus;
+    uniform lowp int motes;
+    varying vec4 tex,axis;
+    varying vec3 local,world,face;
+    mat2 spin(float a){
+      float c=cos(a),s=sin(a);return mat2(c,s,-s,c);
+    }
+    mat3 yaw(float a){
+      float c=cos(a),s=sin(a);return mat3(c,0.,-s,0.,1.,0.,s,0.,c);
+    }
+    mat3 pitch(float a){
+      float c=cos(a),s=sin(a);return mat3(1.,0.,0.,0.,c,s,0.,-s,c);
+    }
+    mat3 roll(float a){
+      float c=cos(a),s=sin(a);return mat3(c,s,0.,-s,c,0.,0.,0.,1.);
+    }
+    float hash(vec3 p){
+      p=fract(p*.1031);
+      p+=dot(p,p.yzx+33.33);
+      return fract((p.x+p.y)*p.z);
+    }
+    // DEFORM
+    void main(){
+      local=point;
+      vec3 p=point;
+      mat3 R=mat3(1.);
+      float energy=1.;
+      gl_PointSize=1.;
+      deform(p,R,energy);
+      mat3 mirror=mat3(pose.w,0.,0.,0.,1.,0.,0.,0.,1.);
+      mat3 model=roll(pose.z)*pitch(pose.y)*yaw(pose.x)*mirror;
+      mat3 axes=model*R;
+      world=model*p*at.w;
+      face=axes*normal.xyz;
+      axis=vec4(axes*tangent.xyz,tangent.w*pose.w);
+      tex=vec4(mapUV,normal.w<0.?.72:normal.w,energy);
+      float plane=1.-at.z/focus;
+      vec2 center=vec2(at.x-.5*view.x,.5*view.y-at.y)*plane;
+      world+=vec3(center,at.z);
+      gl_Position=vec4(2.*world.xy/view,-world.z/focus,1.-world.z/focus);
+    }
+    `.replace('// DEFORM',deform);
+    const fragment=`
+    precision highp float;
+    uniform vec2 view,pixel;
+    uniform vec3 blade;
+    uniform vec4 at,pose,motion,light;
+    uniform float t,focus,fade;
+    uniform lowp int motes;
+    uniform sampler2D atlas,lattice;
+    varying vec4 tex,axis;
+    varying vec3 local,world,face;
+    vec2 pos,st;
+    vec3 V,N,albedo;
+    float rough,rim;
+    vec3 noiseAt(vec2 p){
+      vec2 f=fract(p);
+      return texture2D(lattice,(floor(p)+f*f*(3.-2.*f)+.5)/256.).rgb-.5;
+    }
+    float bell(float x){return exp(-x*x);}
+    float sat(float x){return clamp(x,0.,1.);}
+    float spec(vec3 l,float gloss){return pow(max(0.,dot(N,normalize(V+l))),gloss);}
+    float swordGap(float width,float guard,float span){
+      float y=st.y;
+      float taper=1.-smoothstep(.68,.90,y);
+      float edge=mix(.016,width,smoothstep(guard-.04,guard,y))*taper;
+      edge+=span*bell((y-guard)*47.);
+      return smoothstep(edge,edge+.016,abs(st.x)+max(0.,abs(y-.44)-.43));
+    }
+    // MATERIAL
+    void main(){
+      pos=gl_FragCoord.xy*pixel;
+      pos.y=view.y-pos.y;
+      st=(pos-blade.xy)/blade.z;
+      if(motes!=0){
+        vec2 p=gl_PointCoord*2.-1.;
+        float e=tex.w*fade*(1.-smoothstep(.0,1.,dot(p,p)));
+        gl_FragColor=vec4(sparks()*e,e*.26);
+        return;
+      }
+      vec2 tc=clamp(tex.xy,.002,.998)*vec2(1.,.5);
+      albedo=texture2D(atlas,tc).rgb;
+      vec3 detail=texture2D(atlas,tc+vec2(.0,.5)).rgb;
+      vec3 F=normalize(face);
+      vec3 T=normalize(axis.xyz-F*dot(F,axis.xyz)+vec3(.00001));
+      vec3 B=axis.w*cross(F,T);
+      vec2 slope=detail.rg*2.-1.;
+      N=normalize(F*sqrt(max(.13,1.-dot(slope,slope)))+T*slope.x+B*slope.y);
+      rough=clamp(mix(tex.z,detail.b,.75),.05,1.);
+      V=normalize(vec3(.0,.0,focus)-world);
+      rim=1.-sat(dot(N,V));
+      vec4 c=shade();
+      float a=fade*sat(c.a);
+      if(a<.003)discard;
+      gl_FragColor=vec4(max(vec3(0.),c.rgb)*a,a);
+    }
+    `.replace('// MATERIAL',material);
+    const p=program(vertex,fragment);
+    if(!p||location.protocol==='file:')return ()=>()=>{};
+    const {w,h}=playback;
+    const attr=['point','mapUV','normal','tangent'].map(k=>gl.getAttribLocation(p,k));
+    const u=Object.fromEntries(['at','pose','motion','light','t','focus','blade','fade','motes','view','pixel','atlas','lattice']
+       .map(k=>[k,gl.getUniformLocation(p,k)]));
+    gl.useProgram(p);
+    gl.uniform2f(u.view,w,h);
+    gl.uniform2f(u.pixel,w/gl.drawingBufferWidth,h/gl.drawingBufferHeight);
+    gl.uniform1i(u.lattice,0);gl.uniform1i(u.atlas,3);
+    gl.activeTexture(gl.TEXTURE0);noise();
+    return name=>{
+      let mesh,arrival=0;
+      const current=()=>scene===playback&&scene.gpu;
+      loadArmoryRelic(gl,name,3,current,{buffer,texture}).then(model=>{
+        if(!model||!current())return;
+        mesh=model;
+        arrival=(performance.now()-playback.start)/1000;
+        playback.still=false;
+      }).catch(()=>{/* The environment continues without the optional figure. */});
+      return (t,b,at,pose,motion,light,opacity,focal,scatter=false)=>{
+        if(!mesh||opacity<=.001)return;
+        // Blend in a late arrival without stalling the water, wind or SFX.
+        const fade=opacity*(reduce.matches?1:smooth((t-arrival)/.58));
+        if(fade<=.001)return;
+        gl.useProgram(p);
+        mesh.bind(...attr);
+        gl.uniform1f(u.t,t);gl.uniform1f(u.fade,fade);
+        gl.uniform1f(u.focus,focal);
+        gl.uniform3f(u.blade,b.x,b.y,b.height);
+        gl.uniform4fv(u.at,at);gl.uniform4fv(u.pose,pose);
+        gl.uniform4fv(u.motion,motion);gl.uniform4fv(u.light,light);
+        gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+        gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
+        gl.uniform1i(u.motes,0);
+        // Retain only the foremost surface during materialisation.
+        gl.colorMask(false,false,false,false);mesh.draw();
+        gl.colorMask(true,true,true,true);mesh.draw();
+        gl.depthFunc(gl.LESS);
+        if(scatter){
+          gl.depthMask(false);gl.uniform1i(u.motes,1);
+          gl.blendFunc(gl.ONE,gl.ONE);
+          gl.drawArrays(gl.POINTS,0,mesh.points);
+          gl.depthMask(true);
+        }
+        for(const a of attr)gl.disableVertexAttribArray(a);
+        gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);
+        return fade;
+      };
+    };
+  }
   function release(){
     if(gl&&!gl.isContextLost()){
       for(let i=0;i<attributes;i++)gl.disableVertexAttribArray(i);
@@ -203,7 +363,7 @@ const ArmoryNature=(()=>{
     ctx.restore();
     scene.still=reduced;
   }
-  function play(id,setup){
+  function play(id,setup,cue){
     stop();
     const img=document.querySelector('.weapon-card img[data-src$="/'+id+'.webp"]');
     if(!img||!ctx||document.hidden)return;
@@ -220,7 +380,10 @@ const ArmoryNature=(()=>{
     // A late texture may refresh a reduced-motion still, never a later playback.
     const playback={id,w,h,img,measure,samples:0,total:0};
     function invalidate(){if(scene===playback)scene.still=false;}
+    let pan;
     const args={w,h,img,ctx,gl:null,random,smooth,program,buffer,texture,framebuffer,noise,quad,invalidate,
+      actor:(deform,material)=>actorPass(playback,deform,material),
+      spatial:keys=>{pan=keys;},
       cardSampler:()=>cardSampler(img,invalidate)};
     let render;
     if(gl&&!gl.isContextLost()){
@@ -237,6 +400,7 @@ const ArmoryNature=(()=>{
     base.hidden=!gpu;
     if(!render)render=setup(args);
     scene=Object.assign(playback,{render,gpu,start:performance.now(),last:0});
+    if(cue&&pan&&!reduce.matches){cue.start=scene.start;cue.pan=pan;}
     screen.dataset.effect=id;
     screen.style.opacity='0';
     screen.className='nature-screen '+id+'-screen is-active';
@@ -252,5 +416,5 @@ const ArmoryNature=(()=>{
   window.addEventListener('resize',stop);
   window.addEventListener('pagehide',stop);
   reduce.addEventListener('change',stop);
-  return (id,setup)=>document.addEventListener('armory:'+id,()=>play(id,setup));
+  return (id,setup)=>document.addEventListener('armory:'+id,event=>play(id,setup,event.detail));
 })();

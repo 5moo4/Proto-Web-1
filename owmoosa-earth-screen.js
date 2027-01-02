@@ -1,7 +1,7 @@
 // XII · The spine of the earth. Faults travel from the blade to the
 // surrounding rock; detached chips keep the impulse of their parent slab.
 'use strict';
-ArmoryNature('earth',({w,h,gl,ctx,img,random:rand,smooth,program,buffer,texture,noise,quad})=>{
+ArmoryNature('earth',({w,h,gl,ctx,img,random:rand,smooth,program,buffer,texture,noise,quad,actor,spatial})=>{
   const {cos,sin,max,min,sqrt,hypot,PI,abs,exp}=Math;
   const short=min(w,h),unit=min(1.4,sqrt(w*h/1130000)),seed=rand(0,64);
   const landscape=w/h>1.05,focus=max(w,h)*1.29;
@@ -82,7 +82,7 @@ ArmoryNature('earth',({w,h,gl,ctx,img,random:rand,smooth,program,buffer,texture,
     const count=landscape?8:5,peak=rand(.33,.45);
     for(let i=0;i<count;i++){
       const u=.187+i*.36/count+rand(-.02,.02);
-      const top=.777-.69*u-rand(.02,.16)-.11*bell((u-peak)*15);
+      const top=.846-.89*u-rand(.008,.084)-.085*bell((u-peak)*15);
       const tilt=side*rand(.056,.38)*(landscape?1:.68);
       slab(.5+side*u,top,h*(1.12-top),w*rand(.047,.085),rand(-.035,.05)*focus,
         .61+u*3+rand(-.32,.25),tilt,true);
@@ -220,6 +220,213 @@ ArmoryNature('earth',({w,h,gl,ctx,img,random:rand,smooth,program,buffer,texture,
     }
     return c;
   }
+  // A deep, articulated bust and two independently timed granite gauntlets.
+  // The eyes, gilded ore and the ground all pulse on the same impacts.
+  const granite=gl?actor(`
+    void deform(inout vec3 p,inout mat3 R,inout float e){
+      if(motion.w<.5){
+        float neck=smoothstep(-.32,.11,p.y);
+        R=yaw(neck*motion.x)*pitch(neck*motion.y)*roll(motion.z*neck);
+        vec3 pivot=vec3(0.,-.11,.11);
+        p=R*(p-pivot)+pivot;
+        p.y+=.026*light.x*abs(p.x)+.015*cos(2.4*t+p.x)*smoothstep(.21,.62,abs(p.x));
+      }else{
+        float bend=smoothstep(-.83,-.17,p.y);
+        R=pitch(motion.y*bend)*roll(motion.z*bend);
+        p.y+=.35;
+        p=R*p;
+        p.y-=.35;
+      }
+      if(motes!=0){
+        float k=hash(point),u=fract(hash(point.zxy)*29.+t*(.35+k*.39));
+        p.y-=.67*u*u;
+        p+=.095*normal.xyz+u*vec3((k-.5)*.82,.11,.21);
+        e=sin(u*3.14159)*step(.928,k)*(.33+.8*light.x)*(.63+.37*cos(3.*t+k*33.));
+        gl_PointSize=1.+2.7*hash(point.yxz);
+      }
+    }`,`
+    vec3 sparks(){return vec3(.97,.63,.27);}
+    vec4 shade(){
+      float body=1.-motion.w;
+      float safe=swordGap(.026,.233,.092);
+      // Granite dissolves into a wind-driven dust bank along the cut base.
+      vec2 q=local.xy+local.z*vec2(.43,.35);
+      vec3 grit=noiseAt(16.*q);
+      vec3 ore=noiseAt(42.*q+.8*grit.yx);
+      float fog=noiseAt(6.*q+vec2(light.z,.32*t)).g+.38*grit.x+.28*ore.r;
+      float root=local.y+body*.11+fog*.21;
+      float coverage=smoothstep(-.864,-.55,root)*safe;
+      float wake=smoothstep(-.06,.16,light.y-(local.y+.8)*.43+fog*.18);
+      float mask=coverage*wake;
+      if(mask<.005)discard;
+      vec3 key=normalize(vec3(-.76,1.,.48));
+      vec3 bounce=normalize(vec3(-world.x/at.w,-1.,.28));
+      float sun=sat(.15+.94*dot(key,N));
+      float damp=sat(dot(N,bounce));
+      float stripe=sin(5.7*local.x+2.7*local.y+.51*t+2.*grit.y);
+      float gloss=spec(key,24.+76.*(1.-rough));
+      vec3 base=pow(albedo,vec3(1.22));
+      vec3 lightRock=vec3(.36,.42,.58)*(.88+.29*N.y)
+        +vec3(1.42,1.17,.89)*(sun+.25*gloss);
+      lightRock+=vec3(1.11,.61,.24)*(.44+light.x)*damp;
+      vec3 col=base*lightRock;
+      col+=vec3(1.,.82,.59)*(gloss*(.13+.14*stripe)+.28*pow(rim,3.)*sun);
+      float gold=smoothstep(.052,.184,albedo.r-albedo.b)*smoothstep(.34,.84,albedo.r);
+      float seam=abs(2.*grit.r+.72*ore.g+.17*sin(18.*q.y));
+      float vein=bell(seam*26.)*smoothstep(.018,.34,grit.b+.36*ore.z);
+      float wave=bell((local.y-.35*sin(t*2.7+light.z)+.17*grit.x)*5.);
+      float hot=(.14+.56*wave+.81*light.x)*(.81+.24*stripe);
+      col+=vec3(1.42,.74,.19)*hot*(gold+vein*.73);
+      vec2 eyes=vec2(abs(local.x)-.111,local.y-.332);
+      float lit=body*smoothstep(.29,.418,local.z)*light.w;
+      float pupil=bell(eyes.x*23.)*bell(eyes.y*94.);
+      float halo=bell(eyes.x*11.)*bell(eyes.y*27.);
+      col+=vec3(2.2,1.13,.46)*lit*(1.8*pupil+.49*halo+gold*halo*.67);
+      col+=vec3(.64,.39,.17)*damp*bell(10.*st.x)*(.44+light.x);
+      col+=vec3(1.,.56,.19)*(.39+.53*light.x)*bell(61.*(abs(st.x)-.031-.006*grit.x))
+        *smoothstep(.18,.32,st.y)*(1.-smoothstep(.68,.85,st.y));
+      col+=vec3(.61,.42,.22)*sat(.53-root)*(.092+.31*light.x)*(.58+fog);
+      float haze=sat(-.37*world.z/focus+.027*body+.29*(1.-coverage)+.061*fog);
+      col=mix(col,vec3(.63,.48,.32)+.14*fog,haze);
+      return vec4(col,mask);
+    }`):null;
+  const radius=min(.163*w,.21*h);
+  const sleeves=gl?[-1,1].map(()=>Array.from({length:12},(_,i)=>{
+    const a=i*2.4,r=i?.39:0;
+    return {dx:cos(a)*r,dz:sin(a)*r,phase:rand(0,42),
+      shape:mesh((i?rand(.184,.288):.62)*radius,h*rand(.48,.83),true)};
+  })):[];
+  const arms=[];
+  function pillars(){
+    for(const {x,y,z,side,pull,crush,weight} of arms){
+      const slant=-side*(.04+.245*pull+.077*crush);
+      const depth=.19+.11*pull,light=.26*pull+.78*crush;
+      for(const chip of sleeves[side>0?1:0]){
+        const step=radius/(1-z/focus);
+        const offset=step*(.329+.07*sin(chip.phase));
+        const x0=x+chip.dx*step+sin(slant)*offset;
+        const y0=y+offset+step*(.023+.09*chip.dz)+(1-weight)*h*.52;
+        paint.stone(chip,x0,y0,z+chip.dz*radius-.044*step,
+          turn(slant+.086*chip.dx,depth+chip.dz*.144,chip.phase+pull*.64),light);
+      }
+    }
+  }
+  const titan=granite?.('earth-titan'),gauntlet=granite?.('earth-fist');
+  const lead=Math.random()<.5?-1:1;
+  const span=rand(.296,.318),tilt=rand(.075,.168);
+  const strikes=[
+    {at:3.75,side:lead,power:1},{at:5.35,side:-lead,power:.87},
+    {at:7.65,side:lead,power:1.28},{at:7.82,side:-lead,power:1.15}
+  ];
+  spatial([[0,0],[.57,.11*lead],[2.51,-.15*lead],[3.67,.39*lead],[4.28,.22*lead],
+    [5.29,-.37*lead],[6.43,0],[7.52,.28*lead],[7.86,-.22*lead],[8.31,0],[10.6,.074*lead],[11.9,0]]);
+  function awaken(t,b){
+    arms.length=0;
+    if(t<.47||t>11.71)return;
+    let slam=0,shiver=0;
+    for(const s of strikes){
+      const a=t-s.at;
+      slam+=s.power*bell((a-.05)*6.7);
+      if(a>0)shiver+=s.power*sin(27.*a)*exp(-4.3*a);
+    }
+    const origin=smooth((t-.43)/2.71),settle=smooth((t-8.59)/3.06);
+    const awake=origin*(1-settle);
+    const size=min(.57*h,.74*w);
+    const breath=sin(1.98*t+seed)*.013;
+    const lean=lead*tilt*(.68*bell((t-3.53)*2)-.71*bell((t-5.24)*1.4)+.26*cos(t*1.45));
+    const lift=.507+.387*(1-origin)+.57*settle;
+    const x=w*.5-(.48*lean+.014*cos(1.6*t))*size;
+    const y=h*lift+size*(.015*shiver+breath+.041*slam-.038*bell(t-7.));
+    const ember=smooth((t-2.06)/.61)*(.81+.39*slam+.13*cos(4.1*t+seed));
+    const depth=focus*(-.18+.085*awake-.038*cos(1.24*t+.27));
+    titan(t,b,[x,y,depth,size],[0,0,0,1],
+      [lean,.51*(1-origin)+.026*sin(1.85*t)+.035+.037*slam-.136*bell((t-6.98)*2),.034*lead*sin(2.81*t),0],
+      [slam,awake,seed,ember],.983*smooth(awake*3.6),focus,true);
+    for(const side of [-1,1]){
+      const rise=smooth((t-(side===lead?1.95:2.79))/1.32);
+      let pull=0,crush=0,bounce=0;
+      for(const s of strikes){
+        if(s.side!==side)continue;
+        const a=t-s.at;
+        pull+=smooth((a+1.38)/.92)*(1-smooth((a+.295)/.295));
+        crush+=smooth((a+.28)/.28)*(1-smooth(a/.58));
+        if(a>0)bounce+=s.power*sin(15.*a)*exp(-6.7*a);
+      }
+      const dy=.653+.38*(1-rise)+.54*settle-.297*pull+.087*crush-.042*bounce;
+      const X=w*(.5+side*(span+.043*pull-.058*crush+.017*sin(1.73*t+side+seed)));
+      const Y=h*dy+size*.027*sin(2.45*t+side);
+      const z=focus*(.097+.048*pull+.082*crush-.18*settle);
+      const drawn=gauntlet(t,b,[X,Y,z,radius],[side*(2.47+.28*crush-.156*pull),.24+.07*pull,-side*(.017+.19*pull),side],
+        [0,-.22*pull+.52*crush,(.16+.115*pull),1],
+        [crush+.52*slam+.24*pull,rise*(1-settle),seed+side,0],rise*(1-settle),focus);
+      if(drawn)arms.push({x:X,y:Y,z,side,pull,crush,weight:drawn});
+    }
+  }
+  // Propagate each hit across the ridge, not across the viewport at once.
+  const impacts=[];
+  for(const s of strikes){
+    const x=w*(.5+s.side*(span-.058+.017*sin(1.73*s.at+s.side+seed)));
+    const y=.794*h;
+    const spanX=min(.16*w,.21*h);
+    const fragments=[];
+    for(let i=0;i<(landscape?134:91);i++){
+      const r=i<15?rand(.0044,.018):rand(.00059,.0034);
+      const p={r:r*short,start:rand(-.035,.14),x:x+spanX*rand(-.83,.83),y:y+spanX*rand(-.23,.19),
+        vx:rand(-.5,.5)*short,vy:rand(.22,1.18)*short*(s.power*.61+.23),
+        phase:rand(0,42),z:focus*rand(.18,.38)};
+      if(gl&&i<15)p.shape=mesh(p.r,rand(.91,2.02)*p.r,false);
+      fragments.push(p);
+    }
+    impacts.push({...s,x,y,spanX,fragments});
+  }
+  function quake(t,b){
+    let jolt=0,heat=0;
+    for(const s of impacts){
+      const travel=abs(s.x/w-b.u)*.78+.11*abs(b.z/focus);
+      const q=t-s.at-travel;
+      if(q<0||q>1.65)continue;
+      jolt+=s.power*sin(21.*q)*exp(-4.63*q-travel*1.91);
+      heat+=s.power*bell((q-.11)*6.6)*exp(-1.09*travel);
+    }
+    return {jolt,heat};
+  }
+  function castOff(t,stones){
+    for(const {fragments,at,x,y,spanX,power} of impacts){
+      const age=t-at;
+      if(age<-.04||age>2.6)continue;
+      if(!stones){
+        ctx.save();
+        ctx.globalCompositeOperation='lighter';
+        const spread=spanX*(.45+1.52*smooth((age+.07)/.37));
+        ctx.globalAlpha=clamp(.94*power*bell((age-.086)*7.4));
+        ctx.drawImage(dust,x-spread,y-.36*spread,2*spread,.72*spread);
+        ctx.globalCompositeOperation='source-over';
+        for(let i=0;i<12;i++){
+          const a=age-i*.022;
+          if(a<=0)continue;
+          const f=fragments[i],r=spanX*(.38+1.57*smooth(a/1.41));
+          const dx=f.x+f.vx*a*.53,dy=f.y-a*(.17*short+f.vy*.24);
+          ctx.globalAlpha=.186*smooth(a/.14)*smooth((1.45-a)/1.33);
+          if(ctx.globalAlpha>0)ctx.drawImage(dust,dx-r,dy-r,r*2,r*2);
+        }
+        ctx.globalCompositeOperation='lighter';
+      }
+      for(const p of fragments){
+        const a=age-p.start;
+        if(!!p.shape!==stones||a<=0)continue;
+        const dx=p.x+p.vx*a,dy=p.y-a*p.vy+short*.76*a*a;
+        if(dy>h+17||dx< -17||dx>w+17)continue;
+        if(stones)paint.stone(p,dx,dy,p.z,turn(a*5.32,p.phase+a*5.92,7.34*a),exp(-a*4));
+        else{
+          ctx.strokeStyle=p.phase>20?'#ffd398':'#cd761d';
+          ctx.globalAlpha=.88*smooth((1.26-a)*1.38);
+          ctx.lineWidth=max(.56,p.r);
+          ctx.beginPath();ctx.moveTo(dx,dy);ctx.lineTo(dx-p.vx*.014,dy+(p.vy-a*short*1.52)*.014);ctx.stroke();
+        }
+      }
+      if(!stones)ctx.restore();
+    }
+  }
   function renderer(){
     const air=program(airVS,airFS),rock=program(rockVS,rockFS);
     if(!air||!rock)throw new Error('Earth shader failed');
@@ -235,6 +442,7 @@ ArmoryNature('earth',({w,h,gl,ctx,img,random:rand,smooth,program,buffer,texture,
     gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,texture());
     let prepared=false;
     function upload(){
+      gl.activeTexture(gl.TEXTURE1);
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,rockFace());
       gl.generateMipmap(gl.TEXTURE_2D);prepared=!!img.naturalWidth;
     }
@@ -247,10 +455,11 @@ ArmoryNature('earth',({w,h,gl,ctx,img,random:rand,smooth,program,buffer,texture,
     gl.uniform1f(u.scale,shardScale);
     gl.uniform1i(u.surface,1);gl.uniform1i(u.lattice,0);
     return {
-      sky(t,x,y,H){
+      sky(t,x,y,H,b){
         if(!prepared&&img.naturalWidth)upload();
         gl.disable(gl.DEPTH_TEST);
         gl.useProgram(air);gl.uniform1f(sky.time,t);gl.uniform3f(sky.tip,x,y,H);quad(air);
+        awaken(t,b);
         gl.enable(gl.DEPTH_TEST);gl.useProgram(rock);
         gl.bindBuffer(gl.ARRAY_BUFFER,vbo);
         inputs.forEach((loc,i)=>{
@@ -363,18 +572,21 @@ ArmoryNature('earth',({w,h,gl,ctx,img,random:rand,smooth,program,buffer,texture,
   }
   return (t,blade)=>{
     const x=blade.x,H=blade.height,y=blade.y+.777*H;
-    paint.sky(t,x,y,H);
+    paint.sky(t,x,y,H,blade);
+    if(gl)pillars();
     for(const b of blocks){
       const age=t-b.delay;
       if(age<=0)continue;
       const k=clamp(age/b.duration),scale=(1-(1-k)**2)*(1-smooth((t-8.4-(3.9-b.delay)*.42)/2.88));
       const kick=age-3.67+.22*sin(b.phase);
-      const shock=kick>0?sin(kick*18)*exp(-kick*3.9):0;
+      const {jolt,heat}=quake(t,b);
+      const shock=(kick>0?.72*sin(kick*18)*exp(-kick*3.9):0)+2.16*jolt;
       const offset=2.2*b.width*(1-scale)+b.rise*(1-scale)+
         b.width*(.16*sin(13*age)*exp(-1.82*age)-.097*shock+.071*(smooth(k)-scale));
-      b.x=w*b.u+sin(b.tilt)*offset;b.y=h*b.v+offset;
+      b.x=w*b.u+sin(b.tilt)*offset;
+      b.y=h*b.v+offset-.026*short*jolt;
       const rotation=turn(b.tilt*(.58+.42*scale)+shock*.027,b.depth,b.phase+.18*scale);
-      const charge=.72*bell((k-.85)*5.3)*smooth((2.12-age)*2)+.54*bell((kick-.15)*3.32);
+      const charge=.72*bell((k-.85)*5.3)*smooth((2.12-age)*2)+.54*bell((kick-.15)*3.32)+1.48*heat;
       paint.stone(b,b.x,b.y,b.z,rotation,charge);
     }
     for(const p of chips){
@@ -382,8 +594,10 @@ ArmoryNature('earth',({w,h,gl,ctx,img,random:rand,smooth,program,buffer,texture,
       const a=t-p.time;
       paint.stone(p,p.px,p.py,focus*.29,turn(p.phase+a*5.3,a*4.1,p.phase+a*2.4),exp(-a*3));
     }
+    if(gl)castOff(t,true);
     paint.finish();
     surge(t,x,y,H);
+    castOff(t,false);
     for(const b of blocks){
       const a=t-b.delay-b.duration*.38;
       if(a<=0)continue;

@@ -37,7 +37,7 @@ function armoryPipeline(canvas,pairs,antialias=true){
 
 // Authored WebGL meshes are optional. Start loading them only for a playing
 // effect, and keep rendering mist / debris if the network is slow or offline.
-async function loadArmoryRelic(gl,name,unit,valid){
+async function loadArmoryRelic(gl,name,unit,valid,shared){
   const url='./assets/armory/'+name+'-v1';
   const img=new Image();
   img.src=url+'.webp';
@@ -52,32 +52,43 @@ async function loadArmoryRelic(gl,name,unit,valid){
   // Little-endian: counts, packed SNORM16 position, UNORM16 UV,
   // SNORM8 normal + roughness per vertex, then triangle indices.
   const header=new DataView(data);
-  const size=header.getUint32(0,true)*14,count=header.getUint32(4,true);
+  // Shared nature models add a signed four-byte tangent and use a
+  // two-storey atlas (colour above tangent-space normal and roughness).
+  const stride=shared?18:14;
+  const size=header.getUint32(0,true)*stride,count=header.getUint32(4,true);
   if(!size||!count||count%3||data.byteLength!==8+size+count*2)throw new Error('Invalid mesh');
   const old=gl.getParameter(gl.ACTIVE_TEXTURE);
-  const vertices=gl.createBuffer(),indices=gl.createBuffer();
+  const vertices=shared?shared.buffer():gl.createBuffer();
+  const indices=shared?shared.buffer():gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER,vertices);
   gl.bufferData(gl.ARRAY_BUFFER,new Uint8Array(data,8,size),gl.STATIC_DRAW);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,indices);
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint8Array(data,8+size),gl.STATIC_DRAW);
   gl.activeTexture(gl.TEXTURE0+unit);
-  const map=gl.createTexture();
+  const map=shared?shared.texture():gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D,map);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);
   gl.generateMipmap(gl.TEXTURE_2D);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
   gl.activeTexture(old);
   return {
-    points:size/14,
-    bind(point,uv,normal){
+    points:size/stride,
+    bind(point,uv,normal,tangent){
+      if(shared){
+        gl.activeTexture(gl.TEXTURE0+unit);
+        gl.bindTexture(gl.TEXTURE_2D,map);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.enableVertexAttribArray(tangent);
+      }
       gl.bindBuffer(gl.ARRAY_BUFFER,vertices);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,indices);
       gl.enableVertexAttribArray(point);
       gl.enableVertexAttribArray(uv);
       gl.enableVertexAttribArray(normal);
-      gl.vertexAttribPointer(point,3,gl.SHORT,true,14,0);
-      gl.vertexAttribPointer(uv,2,gl.UNSIGNED_SHORT,true,14,6);
-      gl.vertexAttribPointer(normal,4,gl.BYTE,true,14,10);
+      gl.vertexAttribPointer(point,3,gl.SHORT,true,stride,0);
+      gl.vertexAttribPointer(uv,2,gl.UNSIGNED_SHORT,true,stride,6);
+      gl.vertexAttribPointer(normal,4,gl.BYTE,true,stride,10);
+      if(shared)gl.vertexAttribPointer(tangent,4,gl.BYTE,true,stride,14);
     },
     draw(){gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_SHORT,0);}
   };
@@ -236,7 +247,8 @@ async function loadArmoryRelic(gl,name,unit,valid){
   }
   // Keep the version in the URL specific to each independently loaded effect.
   const effectVersions={frost:36,flame:37,lightning:37,tempest:37,venom:37,
-    soul:38,shadow:38,gravity:38,magnet:38,resonance:38};
+    soul:38,shadow:38,gravity:38,magnet:38,resonance:38,
+    tide:39,earth:39,sand:39,forest:39,bloom:39};
   // The shared renderer runs first. Cache one registration per sword.
   function loadEffect(id){
     if(scripts.has(id))return scripts.get(id);
@@ -402,7 +414,9 @@ async function loadArmoryRelic(gl,name,unit,valid){
   }
   // Pick a representative passage for the short reduced-motion stills.
   const highlights={
-    frost:2.03,lightning:1.3,gravity:1.36,magnet:4.87,beast:2.61,crystal:.46,
+    frost:2.03,lightning:1.3,gravity:1.36,magnet:4.87,
+    tide:2.49,earth:3.13,sand:3.87,forest:3.27,bloom:3.56,
+    beast:2.61,crystal:.46,
     rift:2.88,chronos:4.6,solar:5.27,mirror:6.93,dragon:2.37,colossus:2.22,
     void:1.09,magma:1.37,beam:3.42
   };
@@ -626,7 +640,7 @@ async function loadArmoryRelic(gl,name,unit,valid){
     present(150);
     // Only the selected effect gets this head start, not its neighbours.
     const id=weapons[selected].id;
-    if(effectVersions[id]===38)loadEffect(id).catch(()=>{});
+    if(effectVersions[id]>=38)loadEffect(id).catch(()=>{});
     if(document.fullscreenEnabled&&root.requestFullscreen&&!document.fullscreenElement){
       root.requestFullscreen().then(()=>{
         if(cinema)ownsFullscreen=true;

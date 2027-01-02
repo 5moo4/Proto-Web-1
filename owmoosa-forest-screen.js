@@ -1,6 +1,6 @@
 // XIV · 고목의 맹약
 'use strict';
-ArmoryNature('forest',({w,h,ctx,gl,random:r,smooth,program,noise,quad,buffer})=>{
+ArmoryNature('forest',({w,h,ctx,gl,random:r,smooth,program,noise,quad,buffer,actor,spatial})=>{
   const {PI,sin,cos,min,max,floor}=Math;
   const tau=2*PI,S=min(w,h),seed=r(0,89);
   const paths=[],leaves=[];
@@ -113,6 +113,7 @@ ArmoryNature('forest',({w,h,ctx,gl,random:r,smooth,program,noise,quad,buffer})=>
     }`;
   const skyFS=common+`
     varying vec2 uv;
+    uniform vec4 floorPatch;
     void main(){
       vec2 pos=uv*view,delta=pos-sun;
       vec2 d=delta/min(view.x,view.y);
@@ -135,7 +136,24 @@ ArmoryNature('forest',({w,h,ctx,gl,random:r,smooth,program,noise,quad,buffer})=>
       vec2 local=(pos-sword.xy)/sword.z;
       colour+=vec3(.25,.74,.18)*exp(-length(local*vec2(10.,2.9)))*(.55+low.x);
       float alpha=.47+.16*haze;
-      gl_FragColor=vec4(colour*(.3+.7*gap),alpha*gap)*depth;
+      vec4 result=vec4(colour*(.3+.7*gap),alpha*gap)*depth;
+      // Sloping forest floor, laid down before the animal enters the clearing.
+      vec2 soil=(pos-floorPatch.xy)/floorPatch.z;
+      if(abs(soil.x)<1.44&&soil.y>-.36&&soil.y<.61){
+        vec3 m=n(soil*vec2(4.3,8.)+seed);
+        vec3 fern=n(soil*vec2(21.,59.)+seed+2.*m.xy);
+        vec3 grain=n(soil*vec2(68.,143.)+fern.z);
+        float drift=.068*m.x+.061*fern.x+.026*grain.r;
+        float cover=1.-smoothstep(.37,1.,length(soil*vec2(.81,2.7)+vec2(0.,-.19))+drift*2.);
+        float shadow=length(vec2((pos.x-floorPatch.w)/floorPatch.z,soil.y+.036)*vec2(1.51,6.3));
+        float shade=1.-.79*exp(-shadow*shadow);
+        float textureLight=clamp(.58+m.x*.38+fern.y*.55+grain.y*.29,.04,1.);
+        vec3 moss=mix(vec3(.048,.067,.03),vec3(.4,.52,.128),textureLight*textureLight*sunlit);
+        moss*=shade*(.98+.43*grain.z);
+        moss+=vec3(.028,.056,.024);
+        result=mix(result,vec4(moss,1.),cover*gap*depth);
+      }
+      gl_FragColor=result;
     }`;
   const meshVS=`
     attribute vec4 anchor,shape,pose;
@@ -144,6 +162,7 @@ ArmoryNature('forest',({w,h,ctx,gl,random:r,smooth,program,noise,quad,buffer})=>
     uniform vec2 view;
     uniform float t;
     uniform bool foliage;
+    uniform vec2 clearing;
     vec3 breeze(vec3 p){
       float phase=dot(p.xy/view,vec2(4.,-7.));
       return min(view.x,view.y)*.006*vec3(sin(t*1.34+phase),.51*cos(t*.97+phase),0.);
@@ -178,6 +197,15 @@ ArmoryNature('forest',({w,h,ctx,gl,random:r,smooth,program,noise,quad,buffer})=>
         N=L*sin(v)+vec3(0.,0.,cos(v));
         P+=N*r*growth*(1.+.061*sin(14.*v+phase+3.9*s));
       }
+      // The approaching animal brushes aside the low boughs.
+      vec2 uv0=O.xy/view;
+      float guard=clearing.y*smoothstep(.0,.187,clearing.x*(uv0.x-.5));
+      float level=uv0.y-.421;
+      float part=1.-smoothstep(.06,.182,abs(uv0.y-.261));
+      P.x+=guard*view.x*clearing.x*.069*part;
+      P.y-=guard*view.y*.077*part;
+      P.x+=guard*view.x*clearing.x*.097*(1.-smoothstep(.114,.397,abs(level)));
+      P.y+=guard*view.y*clamp(level*1.22,-.158,.126)*(1.-smoothstep(.16,.46,abs(level)));
       gl_Position=vec4(P.xy/view*vec2(2.,-2.)+vec2(-1.,1.),-P.z/max(view.x,view.y),1.);
     }`;
 
@@ -246,6 +274,183 @@ ArmoryNature('forest',({w,h,ctx,gl,random:r,smooth,program,noise,quad,buffer})=>
     }`;
 
   const lightX=w*r(.62,.82),lightY=-h*.025;
+  // A four-beat walk, supported by three hooves between strides. The lower
+  // joints bend independently. The antlers, ears and head pivot together.
+  const wild=gl?actor(`
+    void deform(inout vec3 p,inout mat3 R,inout float e){
+      float stride=motion.x,speed=motion.y;
+      float spine=sin(stride*2.-.57)*speed;
+      float fore=smoothstep(-.12,.106,p.z);
+      float leg=1.-smoothstep(-.52,-.31,p.y);
+      // Negative material codes identify each hoof across the UV seams.
+      float right=smoothstep(-.048,.067,p.x+.21*(1.-fore));
+      if(normal.w<0.)right=mix(1.-step(-.7,normal.w),right,smoothstep(-.52,-.458,p.y));
+      float phase=stride+right*3.14159+fore*1.570796;
+      float push=cos(phase),lift=max(0.,sin(phase));
+      float frontStep=fore*right;
+      float foot=1.-smoothstep(-.83,-.489,p.y);
+      float knee=1.-smoothstep(-.56,-.415,p.y);
+      // Rest pose already has a raised front hoof.
+      p.y-=frontStep*(.119*foot+.022*knee)*speed;
+      p.z+=frontStep*(.136*foot-.052*knee)*speed;
+      vec3 joint=vec3(p.x,-.561,mix(-.409,.288,fore));
+      mat3 flex=pitch((.39+.34*fore)*lift*speed*knee);
+      p=joint+flex*(p-joint);
+      vec3 socket=vec3(p.x,-.254,mix(-.35,.239,fore));
+      mat3 strideJoint=pitch(-leg*(push*.241+lift*.254)*speed);
+      p=socket+strideJoint*(p-socket);
+      R=strideJoint*flex;
+      p.y+=foot*.036*lift*speed;
+      p.x+=.018*(2.*right-1.)*leg*lift*speed;
+      float neck=smoothstep(-.064,.268,p.y)*smoothstep(-.184,.112,p.z+p.y*.69);
+      vec3 pivot=vec3(0.,.069,.235);
+      float ear=smoothstep(.107,.23,abs(p.x))*(1.-smoothstep(.031,.083,abs(p.y-.411)))
+        *smoothstep(.24,.366,p.z);
+      p.y+=ear*.044*sin(13.*t+sign(p.x))*(.5+.5*cos(t*2.75));
+      p.z+=ear*.023*sin(12.*t);
+      float nod=motion.w+.024*spine+.013*sin(2.7*t);
+      mat3 look=yaw(neck*motion.z)*pitch(neck*nod)*roll(neck*.042*cos(2.1*t));
+      p=pivot+look*(p-pivot);
+      R=look*R;
+      p.y+=(.019*spine+.013*sin(2.5*t))*(1.-knee);
+      p.x*=1.+.027*sin(2.7*t+4.*p.z)*(1.-leg)*(1.-neck);
+      if(motes!=0){
+        float k=hash(point);
+        float u=fract((.29+.19*k)*t+hash(point.yzx));
+        float fly=light.y*2.4+.17;
+        p+=normal.xyz*(.014+u*.069);
+        p.y+=u*u*fly;
+        p.z+=u*(.12+.16*sin(u*6.+k*73.));
+        p.x+=u*fly*(.13+.53*k)+.15*u*sin(u*4.+17.*k);
+        float horn=smoothstep(.41,.67,point.y);
+        e=step(.911-.33*light.y,k)*sin(3.14159*u)*(.12+.86*horn*light.x+1.45*light.y);
+        gl_PointSize=1.2+3.4*hash(point.zxy);
+      }
+    }`,`
+    vec3 sparks(){return mix(vec3(.68,1.,.36),vec3(1.18,.81,.31),.43+.39*light.x);}
+    vec4 shade(){
+      float face=smoothstep(.371,.459,local.z);
+      float rack=smoothstep(.447,.585,local.y);
+      vec2 q=vec2(local.x+local.z*.68,local.y);
+      vec3 base=noiseAt(q*15.+local.z);
+      vec3 strand=noiseAt(vec2(3.86*q.x+q.y*.71,q.y)*68.+base.gb*1.93);
+      float d=local.y*.23+local.x*.38+base.x*.37+.15*strand.r;
+      float unfurl=d-(light.y*1.44-.73);
+      float cover=smoothstep(-.07,.12,unfurl)*swordGap(.027,.219,.105);
+      if(cover<.001)discard;
+      vec2 v=pos/min(view.x,view.y);
+      vec2 st=v*6.2+light.z+vec2(.31*sin(t*.73+v.y),.32*cos(t*.66+v.x));
+      float shade=noiseAt(st).x+.57*noiseAt(2.43*st+.25*t).y+.28*noiseAt(5.84*st).z;
+      float sun=.28+.78*smoothstep(-.37,.34,shade);
+      vec3 key=normalize(vec3(light.w-pos.x/view.x,1.,.41));
+      float warmth=sat(dot(N,key))*(.48+.92*sun);
+      float bounce=sat(dot(N,normalize(vec3(-world.x/at.w,.26,.28))));
+      vec3 diffuse=vec3(.32,.405,.246)+warmth*vec3(1.08,.971,.636)+bounce*vec3(.51,.437,.247);
+      float fur=(.922+.18*strand.g+.15*base.b);
+      vec3 col=pow(albedo,vec3(1.19))*diffuse*fur;
+      col+=vec3(.099,.106,.076)*(.25+.54*bounce);
+      float edge=pow(rim,2.6)*(.69+.47*sun);
+      col+=vec3(.96,.78,.462)*(edge*(.2+.38*albedo.g)+.176*spec(key,28.));
+      float gleam=light.x;
+      float veins=bell((base.x+.41*strand.g)*17.);
+      float spark=bell((local.y-.42-.5*fract((t+local.x*.48)*.52))*17.);
+      float antler=rack*smoothstep(.26,.67,albedo.r+.23*base.z);
+      col+=vec3(.93,.68,.254)*antler*gleam*(.28+.44*veins+.55*spark+.31*edge);
+      col+=vec3(.21,.44,.036)*smoothstep(.016,.093,albedo.g-albedo.r)*(.48+gleam);
+      vec2 pupil=vec2(abs(local.x)-.076,local.y-.355);
+      float eye=face*bell(pupil.x*52.)*bell(pupil.y*85.);
+      col+=vec3(1.2,.941,.336)*eye*(.34+gleam);
+      col+=vec3(.7,1.,.35)*bell(unfurl*23.)*(.27+.85*gleam);
+      col*=.57+.43*smoothstep(-.953,-.41,local.y);
+      float mist=sat(.044-world.z/focus*.47+.12*(1.-sun)+edge*.045);
+      col=mix(col,vec3(.168,.259,.115)+vec3(.17,.153,.044)*sun,mist);
+      return vec4(col,cover);
+    }`)('forest-stag'):null;
+  const side=Math.random()<.5?-1:1,pace=r(3.31,3.96),step=r(-.37,.37);
+  const size=min(h*.342,w*.392),distance=1.54*max(w,h);
+  const portrait=h>w*1.25,clearing=portrait?r(.209,.229):r(.216,.246);
+  const soil=h*(portrait?.562:.518)+size*1.069;
+  const groundX=w*(.5+side*clearing)+side*size*.14;
+  spatial([[0,0],[.58,-side*.19],[1.38,side*.39],[3.27,side*.29],[3.81,side*.24],
+    [4.63,side*.21],[6.98,-side*.038],[8.39,side*.28],[9.72,-side*.36],[11.86,0]]);
+  let encounter;
+  function visit(t,b){
+    encounter=null;
+    if(t<.96||t>11.5)return;
+    const walk=smooth((t-1.04)/3.82);
+    const depart=smooth((t-8.45)/2.84);
+    const speed=smooth((t-.91)/.81)*(1.-smooth((t-3.54)/1.13))+.87*depart;
+    const stride=(t-1.18)*pace+step;
+    const bow=smooth((t-4.46)/1.23)*(1.-smooth((t-6.14)/1.02));
+    const power=smooth((t-2.77)/1.04)*(.74+.22*sin(t*2.76)+.73*bow);
+    const turn=-.36+.081*cos(t*1.78)+.75*bow+.39*smooth((t-6.15)/1.32);
+    const tilt=.057+.629*bow-.136*smooth((t-6.09)/1.01)+.017*cos(2.93*t);
+    const yaw=-side*((portrait?.68:.97)-.321*walk+.097*depart);
+    const approach=walk*.191+.058*depart;
+    const z=distance*(-.082+approach);
+    const x=w*(.5+side*(clearing+.426*(1-walk)-.23*depart*depart));
+    const y=h*((portrait?.562:.518)-.034*(1.-walk))+size*(.012*sin(stride*2.)*speed-.107*depart);
+    const fade=wild(t,b,[x,y,z,size],[yaw,0,0,-side],[stride,speed,turn,tilt],
+      [power,depart,seed,lightX/w],smooth((t-1.03)/1.16)*(1.-smooth((t-10.21)/1.14)),distance,true);
+    if(fade)encounter={x,y,z,fade,power,turn,tilt,yaw,depart,stride,speed,bow};
+  }
+  // Groups of curved blades on the near bank hide the hoof / ground seam.
+  function meadow(){
+    const p=program(`
+      precision highp float;
+      attribute vec4 foot;
+      attribute vec3 blade;
+      uniform vec2 view;
+      uniform float t;
+      varying vec4 tint;
+      void main(){
+        float q=blade.x,u=blade.y;
+        float breeze=sin(t*2.6+foot.x*.032+foot.y*.054);
+        vec2 pos=foot.xy+foot.z*vec2(q*q*(foot.w+.136*breeze)+.035*(1.-q)*u,-q);
+        tint=vec4(pos,blade.z,q);
+        gl_Position=vec4(pos/view*vec2(2.,-2.)+vec2(-1.,1.),-.97,1.);
+      }`,common+`
+      varying vec4 tint;
+      void main(){
+        vec2 pos=tint.xy;
+        float sunlit=shade(pos),q=tint.w;
+        vec3 c=mix(vec3(.047,.09,.025),vec3(.44,.62,.105),tint.z*q*sunlit);
+        c+=vec3(.6,.62,.16)*pow(q*tint.z,5.);
+        float a=smoothstep(.37,2.4,t)*aperture(pos)*smoothstep(.0,.51,q);
+        gl_FragColor=vec4(c*a,a);
+      }`);
+    if(!p)return ()=>{};
+    const data=[];
+    for(let i=0;i<(portrait?97:207);i++){
+      const x=r(-1.,1.),z=r(-.046,.183)+x*x*.037;
+      const height=(1.-Math.abs(x)**3)*r(.043,.178);
+      const slant=r(-.48,.48);
+      for(let j=0;j<9;j++){
+        const ax=groundX+size*(x+r(-.037,.037)),ay=soil+size*(z+r(-.012,.012));
+        const len=height*size*r(.47,1.1),tilt=slant+r(-.81,.81),shade=r(.27,1.04);
+        for(const [q,u] of [[0,-1],[0,1],[.58,-1],[.58,-1],[0,1],[.58,1],[.58,-1],[.58,1],[1,0]])
+          data.push(ax,ay,len,tilt,q,u,shade);
+      }
+    }
+    gl.useProgram(p);
+    const attr=['foot','blade'].map(k=>gl.getAttribLocation(p,k));
+    const u=k=>gl.getUniformLocation(p,k),time=u('t'),sword=u('sword');
+    gl.uniform2f(u('view'),w,h);gl.uniform1f(u('seed'),seed);
+    const buf=buffer(),count=data.length/7;
+    gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW);
+    return (t,b)=>{
+      gl.useProgram(p);
+      gl.uniform1f(time,t);gl.uniform3f(sword,b.x,b.y+b.height*.429,b.height);
+      gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+      attr.forEach((a,i)=>{
+        gl.enableVertexAttribArray(a);
+        gl.vertexAttribPointer(a,4-i,gl.FLOAT,false,28,i*16);
+      });
+      gl.depthMask(false);gl.drawArrays(gl.TRIANGLES,0,count);gl.depthMask(true);
+      attr.forEach(a=>gl.disableVertexAttribArray(a));
+    };
+  }
   function canopy(){
     const sky=program(skyVS,skyFS),plant=program(meshVS,plantFS);
     if(!sky||!plant)throw Error('Forest shader compilation failed');
@@ -253,7 +458,7 @@ ArmoryNature('forest',({w,h,ctx,gl,random:r,smooth,program,noise,quad,buffer})=>
     gl.activeTexture(gl.TEXTURE0);noise();
     const programs=[sky,plant].map(p=>{
       gl.useProgram(p);
-      const u=Object.fromEntries(['t','sword','foliage','seed','sun','view'].map(k=>[k,gl.getUniformLocation(p,k)]));
+      const u=Object.fromEntries(['t','sword','foliage','seed','sun','view','floorPatch','clearing'].map(k=>[k,gl.getUniformLocation(p,k)]));
       gl.uniform1f(u.seed,seed);gl.uniform2f(u.sun,lightX,lightY);gl.uniform2f(u.view,w,h);
       return (t,b)=>{
         gl.useProgram(p);
@@ -307,13 +512,20 @@ ArmoryNature('forest',({w,h,ctx,gl,random:r,smooth,program,noise,quad,buffer})=>
         vao.forEach(loc=>gl.disableVertexAttribArray(loc));
       };
     }
-    const wood=mesh(false),leaf=mesh(true);
+    const wood=mesh(false),leaf=mesh(true),grass=meadow();
     return (t,b)=>{
       gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);
-      programs[0](t,b);quad(sky);
+      const skyU=programs[0](t,b);
+      const x=groundX+side*w*.426*(1-smooth((t-1.04)/3.82));
+      gl.uniform4f(skyU.floorPatch,groundX,soil,size,x);
+      quad(sky);
+      visit(t,b);
       gl.enable(gl.DEPTH_TEST);gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+      grass(t,b);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
       const u=programs[1](t,b);
+      gl.uniform2f(u.clearing,side,smooth((t-.46)/2.66)*smooth((11.92-t)/2.69));
       wood(u);leaf(u);
     };
   }
@@ -324,6 +536,53 @@ ArmoryNature('forest',({w,h,ctx,gl,random:r,smooth,program,noise,quad,buffer})=>
     halo.addColorStop(.34,pale?'#ffcb4999':'#74ce4584');halo.addColorStop(1,'#3f871100');
     ctx.globalAlpha=min(1,strength);ctx.fillStyle=halo;
     ctx.fillRect(x-size,y-size,size*2,size*2);
+  }
+  // Project the horn tips through the same neck, mirror and camera as the mesh.
+  function blessing(t,b){
+    if(!encounter||t<3.11||t>9.4)return;
+    const {x,y,z,fade,power,turn,tilt,yaw,stride,speed,bow}=encounter;
+    const nod=tilt+.024*sin(stride*2-.57)*speed+.013*sin(2.7*t);
+    const roll=.042*cos(2.1*t),scale=1-z/distance;
+    function horn(a,b,c){
+      const v=b-.069,len=c-.235;
+      const u=a*cos(roll)-v*sin(roll),f=a*sin(roll)+v*cos(roll);
+      const y0=f*cos(nod)-len*sin(nod)+.069+.019*sin(stride*2-.57)*speed+.013*sin(t*2.5);
+      const z0=f*sin(nod)+len*cos(nod);
+      const X=-side*(cos(turn)*u+sin(turn)*z0),Z=cos(turn)*z0-sin(turn)*u+.235;
+      const dx=(cos(yaw)*X+sin(yaw)*Z)*size,dz=(cos(yaw)*Z-sin(yaw)*X)*size;
+      const k=1/(scale-dz/distance);
+      return [w*.5+((x-w*.5)*scale+dx)*k,h*.5+((y-h*.5)*scale-size*y0)*k];
+    }
+    const light=fade*power*smooth((9.3-t)/1.22);
+    const tip=horn(.08,.897,.13),crown=horn(-.194,.918,.09);
+    for(const p of [tip,crown])glow(p[0],p[1],size*.184,.23*light,true);
+    if(t<4.31||t>8.09)return;
+    const ticks=portrait?99:164;
+    for(let j=0;j<3;j++){
+      const [ax,ay]=j?tip:crown;
+      const tx=b.x+side*b.height*.012,ty=b.y+b.height*(.21+.135*j);
+      const start=4.31+j*.245;
+      const pulse=smooth((t-start)/.49)*smooth((7.47+.28*j-t)/.59);
+      if(!pulse)continue;
+      const angle=j*2.03+t*4.73+seed;
+      for(let i=0;i<ticks;i++){
+        const n=(t-start)*(.83+.19*sin(i*61))+i*.618;
+        const u=n-floor(n);
+        if(u>1.36*(t-start))continue;
+        const span=sin(u*PI),spiral=u*11.6-angle;
+        const spread=span*(.063+.036*sin(i*13.31));
+        const dx=.036*sin(spiral)+.41*spread*cos(i*7.8+t);
+        const dy=-.231+.051*cos(spiral)+.53*spread*sin(i*9.81+.66*t);
+        const X=ax+(tx-ax)*u+span*size*dx,Y=ay+(ty-ay)*u+span*size*dy;
+        const k=pulse*fade*(.61+.27*bow)*(.74+.26*sin(spiral));
+        if(i%17===0)glow(X,Y,size*.043,k*.45,true);
+        ctx.fillStyle=j===2?'#ccff86':'#ffe281';
+        ctx.globalAlpha=k*(.48+.42*cos(i*29.+t*5.4));
+        const radius=size*(.0063+.0041*cos(i*23+u*4));
+        ctx.fillRect(X,Y,radius,radius);
+      }
+      glow(tx,ty,size*.198,.64*pulse*fade,j===0);
+    }
   }
   function grove(t,blade){
     ctx.save();ctx.globalAlpha=smooth(t/1.64);
@@ -391,6 +650,7 @@ ArmoryNature('forest',({w,h,ctx,gl,random:r,smooth,program,noise,quad,buffer})=>
   return (t,b)=>{
     paint(t,b);
     ctx.globalCompositeOperation='lighter';
+    blessing(t,b);
     for(const p of pollen){
       if(t<p.birth)continue;
       const u=(t-p.birth)%p.life/p.life,a=u*tau+p.phase;
@@ -404,9 +664,9 @@ ArmoryNature('forest',({w,h,ctx,gl,random:r,smooth,program,noise,quad,buffer})=>
     }
     for(let i=0;i<6;i++){
       const u=(i/6+.153*t)%1;
-      glow(b.x+.026*b.height*sin(u*22),b.y+b.height*(.764-.554*u),b.height*.058,.57*sin(u*PI));
+      glow(b.x+.026*b.height*sin(u*22),b.y+b.height*(.764-.554*u),b.height*.058,.415*sin(u*PI));
     }
-    glow(b.x,b.y+b.height*.209,b.height*.111,.69+.31*sin(3.2*t));
+    glow(b.x,b.y+b.height*.209,b.height*.111,.42+.14*sin(3.2*t));
     glow(b.x,b.y+b.height*.758,b.height*.196,.54+.24*sin(1.94*t));
   };
 });

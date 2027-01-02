@@ -1,6 +1,6 @@
 // XI · 심해의 물결
 'use strict';
-ArmoryNature('tide',({w,h,ctx,gl,img,random,smooth,program,noise,quad,texture,buffer})=>{
+ArmoryNature('tide',({w,h,ctx,gl,img,random,smooth,program,noise,quad,texture,buffer,actor,spatial})=>{
   const {sin,cos,min,max,PI}=Math;
   const short=min(w,h),seed=random(0,55),hand=Math.random()<.5?-1:1;
   const tau=PI*2;
@@ -84,6 +84,8 @@ ArmoryNature('tide',({w,h,ctx,gl,img,random,smooth,program,noise,quad,texture,bu
       float eddy=bell((s.y-.854)*16.)*bell(s.x*6.)+.43*bell((s.y-.238)*27.)*bell(s.x*8.);
       col+=vec3(.32,.77,1.06)*pulse*(wrap*(stream+.29*bell(s.x*11.))+eddy);
       float surge=abs(uv.x-.5)-.484+.12*sin(4.66*y+t*1.42+seed)+.049*a.r;
+      float backwash=bell((t-9.85)*2.74)*bell((d-.21+.16*abs(uv.x-.5)+.036*a.g)*8.);
+      col+=backwash*(.093+.55*glint+.37*caustic)*vec3(.65,1.,1.);
       float sweep=bell(surge*14.)*wet*(.33+.74*ripples.z);
       col+=sweep*(vec3(.34,.64,.85)*(.34+glint)+reflected*.76);
       gl_FragColor=vec4(col,min(.98,alpha+rim*.3+froth*.39+sweep*.22));
@@ -192,6 +194,8 @@ ArmoryNature('tide',({w,h,ctx,gl,img,random,smooth,program,noise,quad,texture,bu
       gl.uniform3f(uniforms[0].sword,blade.x,blade.y,blade.height);
       gl.uniform1f(uniforms[0].time,t);gl.uniform1f(uniforms[0].level,level);
       quad(lake);
+      passage(t,blade,level);
+      swim(t,blade,level);
       if(!length)return;
       gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
       gl.useProgram(drops);
@@ -205,6 +209,193 @@ ArmoryNature('tide',({w,h,ctx,gl,img,random,smooth,program,noise,quad,texture,bu
       gl.disableVertexAttribArray(point);gl.disableVertexAttribArray(shape);
     };
   }
+  // A rolling stroke propagates from the spine into the horizontal flukes.
+  // The pectoral fins scull independently as the whale banks towards us.
+  const cetacean=`
+    void deform(inout vec3 p,inout mat3 R,inout float e){
+      float phase=motion.x;
+      float along=smoothstep(-.22,.98,-p.z);
+      float kick=sin(phase+2.86*p.z);
+      float fluke=smoothstep(.62,.82,-p.z);
+      float pec=smoothstep(.183,.39,abs(p.x))*(1.-smoothstep(.0,.34,abs(p.z-.25)));
+      pec=max(pec,smoothstep(.135,.31,-p.y)*smoothstep(-.17,.04,p.z));
+      float lift=along*(.104*along+.093)*kick;
+      float rake=along*.34*cos(phase+2.86*p.z)+.44*fluke*kick;
+      float fin=pec*(.33*cos(phase*.82+sign(p.x)*.97)-.16);
+      vec3 pivot=vec3(sign(p.x)*.142,-.017,.31);
+      mat3 flap=roll(sign(p.x)*fin)*pitch(.32*pec*cos(phase*.84));
+      p=pivot+flap*(p-pivot);
+      p.y+=lift+.016*sin(phase+.47*p.z);
+      p.x+=along*.108*cos(phase*.57+1.74*p.z);
+      p.z+=.053*along*kick*kick;
+      R=pitch(-rake)*yaw(.18*along*cos(phase*.57))*flap;
+      if(motes!=0){
+        float k=hash(point);
+        float u=fract(t*(.24+.16*k)+hash(point.yzx));
+        p+=normal.xyz*(.009+.05*k)*u;
+        p.y+=u*u*(.11+.091*k);
+        p.z-=.45*u*u;
+        p.x+=u*.03*sin(5.*u+27.*k);
+        e=step(.921,k)*sin(3.1416*u)*(.52+.47*sin(k*657.+t*3.5));
+        gl_PointSize=1.+3.2*hash(point.zxy);
+      }
+    }`;
+  const skin=`
+    vec3 sparks(){return vec3(.3,.88,1.24)*(.28+.68*light.x);}
+    vec4 shade(){
+      vec2 rel=pos/view;
+      float level=motion.y+.035*sin(7.*pos.x*light.z/min(view.x,view.y)+1.93*t+motion.z)
+        +.018*cos(13.*pos.x*light.z/min(view.x,view.y)-2.71*t)-.085*pow(abs(rel.x-.5)*2.,2.);
+      float sub=rel.y-level;
+      float show=smoothstep(.0,.044,sub)*swordGap(.032,.238,.108);
+      if(show<.003)discard;
+      vec3 L=normalize(vec3(-.53*light.z,1.,.26));
+      vec3 drift=vec3(local.x*.8+.2*local.y,local.z*.91-local.x*.27,local.y);
+      vec2 v=vec2(drift.x+drift.z*.24,drift.y+drift.z*.52)*5.+motion.z;
+      vec3 a=noiseAt(v+vec2(.41,-.63)*t);
+      vec3 b=noiseAt(v*1.79+vec2(-.35,.45)*t+.87*a.yx);
+      vec3 c=noiseAt(v*3.2+vec2(.83,-.27)*t+a.zx+b.yx*.73);
+      float stripe=a.g+.46*b.r+.21*c.b;
+      float net=bell(stripe*16.)+.33*bell(9.*(b.g+.54*c.y))+.25*bell(6.*stripe);
+      float sun=sat(.52+.67*dot(N,L));
+      float glint=spec(L,18.+54.*(1.-rough))+.52*spec(normalize(vec3(.6,1.,-.4)),27.);
+      float shaft=(rel.x-(.5-.29*light.z))/(1.+.88*rel.y)+.029*t;
+      float beam=.54+noiseAt(vec2(shaft*18.,motion.z+.28*t)).z;
+      float ambience=.17+.24*beam+.12*sun;
+      vec3 pigment=pow(albedo,vec3(1.25))*vec3(.66,1.13,1.33);
+      vec3 col=vec3(.005,.061,.103)+pigment*(ambience+.94*sun);
+      col+=vec3(.45,.91,1.13)*(net*.52*(.28+.88*beam)*(.13+.83*sun)*(.46+albedo.g)+glint*.76);
+      col+=vec3(.034,.49,.75)*pow(rim,2.2)*(.46+.34*sun);
+      float run=sin(11.*local.z+2.81*t+12.*local.x);
+      float flecks=smoothstep(.77,.93,albedo.b)*smoothstep(-.09,.18,local.y)*smoothstep(-.57,.54,run);
+      col+=vec3(.31,.92,1.)*flecks*(.85+.51*light.y);
+      float mist=sat(.12+.14*sub+light.w-.26*world.z/focus);
+      col=mix(col,vec3(.026,.285,.405)+beam*vec3(.064,.125,.19),mist);
+      col+=vec3(.029,.167,.21)*exp(-sub*4.);
+      return vec4(col,show);
+    }`;
+  const greatWhale=gl?actor(cetacean,skin)('tide-whale'):null;
+  const finBeat=random(2.11,2.49),path=random(-.034,.049),bank=random(-.18,.14);
+  const focal=1.38*max(w,h);
+  const stereo=hand*random(.24,.37);
+  spatial([[0,0],[1.1,stereo*.38],[2.88,-stereo],[3.82,-stereo*.69],[5.58,0],
+    [6.74,stereo*.52],[8.75,stereo],[9.76,-stereo*.56],[10.4,stereo*.36],[11.8,0]]);
+  function passage(t,b,level){
+    const portrait=w<h*.85;
+    const u=(t-5.68)/3.97;
+    const pulse=Math.exp(-((t-3.78)**2)*2.31)+.76*Math.exp(-((t-9.83)**2)*4.4);
+    for(let i=1;i>=0;i--){
+      const s=u+.48*i;
+      if(s< -1.38||s>1.44)continue;
+      const dive=sin(s*2.24+1.);
+      const x=w*(.5+hand*(s*(.74+.21*s*s)-.045+.09*i));
+      const y=h*((portrait?.60:.544)+path+.045*cos(5.2*s+bank)+.11*s*s+i*(portrait?-.212:.222));
+      const z=focal*((portrait?.09:.069)+.076*sin(3.65*s)-.27*s*s-.205*i);
+      const scale=min(w*(portrait?.51:.417),h*.54)*(i?.58:1);
+      const yaw=hand*(1.17+.53*s+.13*sin(s*3.-.12));
+      greatWhale(t,b,[x,y,z,scale],[yaw,.16*sin(4.22*s)-.1,hand*(bank+.23*dive-.34*s),1],
+        [t*finBeat+seed+2.4*i,level,seed,s],[i?.15:1,pulse,hand,i?.21:.007],
+        (i?.76:.99)*smooth((t-1.99)/1.39)*smooth((10.51-t)/1.52),focal,i===0);
+    }
+  }
+  // Small silver fish are built as tapered rings with forked tails. Two
+  // schools peel away from the whale, at different depths in the same pass.
+  function shoals(){
+    const p=program(`
+      precision highp float;
+      attribute vec3 shape;
+      attribute vec4 flock;
+      uniform vec4 view;
+      uniform float t,hand,seed,focus;
+      varying vec4 shine;
+      void main(){
+        float wing=flock.w;
+        float speed=1.+.14*flock.y;
+        float clock=(t-mix(4.2,8.32,wing))*speed;
+        float dir=hand*(wing*2.-1.);
+        float s=clock*.203+.214*flock.x;
+        float yaw=.39*cos(s*6.+wing+seed);
+        float flee=exp(-pow(abs(clock-.33+flock.x)*1.24,2.));
+        float phase=flock.z*19.7+seed;
+        float q=shape.x;
+        float fin=sin(t*(13.+3.*flock.z)+q*4.+phase);
+        vec3 fish=shape;
+        fish.z+=fin*(.07+.18*max(0.,-q));
+        float span=min(view.x*.042,view.y*.032)*(.38+.57*flock.z)*(.84+.42*wing);
+        vec3 path=vec3((s+.034*sin(t*2.34+phase)*flock.y)*dir,
+          .198-.267*wing+.097*sin(s*5.+seed)+.086*flock.y+(.153*flock.y-.065)*flee,
+          -.12+.24*wing+.14*flock.x+.069*cos(s*3.4+phase));
+        float bank=.36*cos(s*5.+seed)+.13*cos(t*3.1+phase)-2.4*flee*(clock-.33+flock.x)*flock.y;
+        vec2 h=vec2(fish.x*cos(yaw)+fish.z*sin(yaw),fish.y);
+        h=mat2(cos(bank),sin(bank),-sin(bank),cos(bank))*h;
+        vec3 world=path*vec3(view.xy,focus)+vec3(dir*h.x,h.y,-fish.x*sin(yaw)+fish.z*cos(yaw))*span;
+        gl_Position=vec4(world.xy/view.xy*vec2(2.,-2.),-world.z/focus,1.-world.z/focus);
+        float silver=pow(max(0.,sin(t*3.3+phase+.63*fin)),10.);
+        shine=vec4(shape, silver*(.58+.41*wing));
+      }`,`
+      precision highp float;
+      varying vec4 shine;
+      uniform vec4 view;
+      uniform float level,hand,t,seed;
+      uniform vec3 blade;
+      void main(){
+        vec2 pos=gl_FragCoord.xy*view.zw;
+        pos.y=1.-pos.y;
+        float x=pos.x*view.x*hand/min(view.x,view.y);
+        float line=level+.035*sin(7.*x+1.93*t+seed)+.018*cos(13.*x-2.71*t);
+        vec2 st=(pos*view.xy-blade.xy)/blade.z;
+        float vis=smoothstep(line+.01,line+.11,pos.y)*smoothstep(.035,.086,abs(st.x));
+        float belly=smoothstep(-.12,.13,shine.y);
+        float streak=exp(-pow(abs(shine.y+.04)*16.,2.));
+        vec3 silver=mix(vec3(.008,.056,.119),vec3(.069,.328,.442),belly);
+        silver+=vec3(.54,.92,1.)*(.12+shine.w)*(.56*streak+.51*belly);
+        gl_FragColor=vec4(silver,1.)*vis*.83;
+      }`);
+    if(!p)return ()=>{};
+    const shell=[];
+    const rings=[[-.67,.039],[-.27,.122],[.26,.163],[.61,.117],[.83,.018]];
+    function edge([x,r],j){
+      const a=tau*j/7;
+      return [x,r*sin(a),r*.73*cos(a)];
+    }
+    for(let k=1;k<rings.length;k++)for(let j=0;j<7;j++){
+      const a=edge(rings[k-1],j),b=edge(rings[k-1],j+1);
+      const c=edge(rings[k],j),d=edge(rings[k],j+1);
+      shell.push(a,b,c,c,b,d);
+    }
+    for(const side of [-1,1]){
+      shell.push([-.64,0,0],[-.97,side*.201,0],[-.86,0,0]);
+    }
+    shell.push([.23,-.143,0],[-.096,-.256,0],[-.083,-.11,0]);
+    const data=[];
+    for(let j=0;j<(w<650?49:94);j++){
+      const info=[random(-1,1),random(-1,1),random(0,1),j%2];
+      for(const v of shell)data.push(...v,...info);
+    }
+    const count=data.length/7;
+    const vbo=buffer(),a=gl.getAttribLocation(p,'shape'),b=gl.getAttribLocation(p,'flock');
+    gl.bindBuffer(gl.ARRAY_BUFFER,vbo);
+    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW);
+    const uni=k=>gl.getUniformLocation(p,k);
+    gl.useProgram(p);
+    gl.uniform4f(uni('view'),w,h,1/gl.drawingBufferWidth,1/gl.drawingBufferHeight);
+    gl.uniform1f(uni('hand'),hand);gl.uniform1f(uni('seed'),seed);gl.uniform1f(uni('focus'),focal);
+    const time=uni('t'),tide=uni('level'),sword=uni('blade');
+    return (t,blade,level)=>{
+      if(t<1.16||t>11.2)return;
+      gl.useProgram(p);
+      gl.uniform1f(time,t);gl.uniform1f(tide,level);gl.uniform3f(sword,blade.x,blade.y,blade.height);
+      gl.bindBuffer(gl.ARRAY_BUFFER,vbo);
+      gl.enableVertexAttribArray(a);gl.enableVertexAttribArray(b);
+      gl.vertexAttribPointer(a,3,gl.FLOAT,false,28,0);
+      gl.vertexAttribPointer(b,4,gl.FLOAT,false,28,12);
+      gl.enable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+      gl.drawArrays(gl.TRIANGLES,0,count);
+      gl.disableVertexAttribArray(a);gl.disableVertexAttribArray(b);
+      gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);
+    };
+  }
+  const swim=gl?shoals():null;
   const drawWater=gl?optics():null;
   function wave(x,t,level){
     const u=x*hand/short;
